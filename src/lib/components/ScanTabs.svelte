@@ -8,9 +8,8 @@
 
 	let { data } = $props();
 
-	// Flattened lists for the Local tab. New objects carry the parent tickers the
-	// highlighting needs (`alliance_ticker`, `corporation_ticker`); the loaded scan data is
-	// not modified.
+	// Flattened lists for the Local tab. New objects carry what the highlighting needs of
+	// their parents (`alliance_ticker`, `corporation`); the loaded scan data is not modified.
 	const corps = $derived(
 		Array.isArray(data.local?.alliances)
 			? data.local.alliances
@@ -30,7 +29,7 @@
 			.flatMap((corp) =>
 				(corp.characters ?? []).map((character) => ({
 					...character,
-					corporation_ticker: corp.ticker,
+					corporation: corp,
 					alliance_ticker: corp.alliance_ticker
 				}))
 			)

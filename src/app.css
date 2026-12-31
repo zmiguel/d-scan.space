@@ -56,6 +56,11 @@
 	contain-intrinsic-block-size: auto calc(var(--rows) * 3rem);
 }
 
+/* Inside the row: a chunk clips what is painted outside it. */
+.row-chunk > :focus-visible {
+	outline-offset: -2px;
+}
+
 /****************************************
 **           Custom user styles        **
 ****************************************/

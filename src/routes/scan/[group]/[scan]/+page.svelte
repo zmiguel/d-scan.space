@@ -32,7 +32,6 @@
 	 * @property {number} id
 	 * @property {string} name
 	 * @property {number} sec_status
-	 * @property {string} corporation_ticker
 	 * @property {string} alliance_ticker
 	 *
 	 * @typedef {Object} Local

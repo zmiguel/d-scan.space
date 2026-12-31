@@ -5,6 +5,12 @@ Notable changes to D-Scan Space. Work in progress is tracked in
 
 ## 1.3.4 – 2026-12-31
 
+### Fixed
+
+- The Local tab stayed empty for scans that list the same corporation in two alliances.
+  Scans stored before 1.3.3 can have that, see its first fix.
+- Highlighting tells corporations with the same ticker apart.
+
 ### Changed
 
 - Local tab: large scans open, scroll and highlight much faster. With 3,000 pilots, opening

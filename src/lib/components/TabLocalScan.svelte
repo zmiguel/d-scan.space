@@ -74,11 +74,12 @@
 {/snippet}
 
 <!-- The browser skips layout and paint of off-screen chunks. Unlike in a virtual list, every
-     row stays in the page: find-in-page and Tab still reach them. -->
+     row stays in the page: find-in-page and Tab still reach them. Rows are keyed by object,
+     not id: old scans can list a corporation in two alliances. -->
 {#snippet list(rows, row)}
 	{#each chunk(rows) as chunkRows, index (index)}
 		<div class="row-chunk" style:--rows={chunkRows.length}>
-			{#each chunkRows as item (item.id)}
+			{#each chunkRows as item (item)}
 				{@render row(item)}
 			{/each}
 		</div>
@@ -145,8 +146,8 @@
 		<h1 class="ms-2 text-base font-bold sm:text-xl">Corporations</h1>
 		<div class="col-auto mt-2">
 			{#snippet corpRow(corp)}
-				{@const focus = corpFocus(corp.ticker)}
-				{@const highlightTicker = highlight.highlights.corps.get(corp.ticker)}
+				{@const focus = corpFocus(corp)}
+				{@const highlightTicker = highlight.highlights.corps.get(corp)}
 				{@const selected = highlight.isSelected(focus)}
 				<div
 					data-corp-ticker={corp.ticker}
@@ -192,9 +193,9 @@
 		<div class="col-auto mt-2">
 			{#snippet pilotRow(pilot)}
 				{@const focus = pilotFocus(pilot)}
-				{@const highlightTicker = highlight.highlights.corps.get(pilot.corporation_ticker)}
+				{@const highlightTicker = highlight.highlights.corps.get(pilot.corporation)}
 				{@const selected = highlight.isSelected(focus)}
-				<div {...rowProps(focus, pilot.corporation_ticker, highlightTicker, selected)}>
+				<div {...rowProps(focus, pilot.corporation.ticker, highlightTicker, selected)}>
 					<div class="flex min-w-0 flex-1 items-center space-x-4 rtl:space-x-reverse">
 						{@render logo('characters', pilot.id, 'portrait')}
 						<div class="min-w-0 flex-1 font-medium dark:text-white">
@@ -215,7 +216,7 @@
 									<span class="text-pink-600 dark:text-pink-400">[{pilot.alliance_ticker}]</span>
 								{/if}
 								<span class="text-primary-700 dark:text-primary-400">
-									{'<' + pilot.corporation_ticker + '>'}
+									{'<' + pilot.corporation.ticker + '>'}
 								</span>
 							</div>
 						</div>

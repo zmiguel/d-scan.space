@@ -2,20 +2,27 @@ import { SvelteMap } from 'svelte/reactivity';
 import { normalizeTicker } from './tickerStyles.js';
 
 /**
- * @typedef {{ type: 'alliance' | 'corp' | 'pilot', ticker: string, id?: number }} Focus
- *   `ticker` of a pilot is their corporation's
- * @typedef {{ alliances: Map<string, string | null>, corps: Map<string, string | null> }} Highlights
- *   ticker whose colour a row takes (null: not highlighted), by alliance ticker / corp
- *   ticker. Pilots take the colour of their corporation.
+ * @typedef {{ type: 'alliance' | 'corp' | 'pilot', ticker: string, id?: number, corporation?: number }} Focus
+ *   `ticker` sets the colour; `corporation` is the id of the focused corp or of the pilot's
+ * @typedef {{ alliances: Map<string, string | null>, corps: Map<object, string | null> }} Highlights
+ *   ticker whose colour a row takes (null: not highlighted), by alliance ticker / row of the
+ *   corporations list. Pilots take the colour of the corporation row they belong to. Neither
+ *   ticker nor id identifies that row: old scans can list a corporation in two alliances.
  */
 
 /** Pilots without an alliance share one row, whose ticker is normalizeTicker(null). */
 export const allianceFocus = (ticker) => ({ type: 'alliance', ticker: normalizeTicker(ticker) });
-export const corpFocus = (ticker) => ({ type: 'corp', ticker });
+export const corpFocus = (corp) => ({
+	type: 'corp',
+	id: corp.id,
+	ticker: corp.ticker,
+	corporation: corp.id
+});
 export const pilotFocus = (pilot) => ({
 	type: 'pilot',
 	id: pilot.id,
-	ticker: pilot.corporation_ticker
+	ticker: pilot.corporation.ticker,
+	corporation: pilot.corporation.id
 });
 
 const isSame = (a, b) => a?.type === b?.type && a?.ticker === b?.ticker && a?.id === b?.id;
@@ -36,14 +43,14 @@ export class LocalHighlight {
 	/** @type {Highlights} */
 	highlights = { alliances: new SvelteMap(), corps: new SvelteMap() };
 
-	/** @param {() => any[]} corps corporations with `ticker` and `alliance_ticker` */
+	/** @param {() => any[]} corps corporations with `id`, `ticker` and `alliance_ticker` */
 	constructor(corps) {
 		this.#corps = corps;
 	}
 
 	#update() {
 		for (const colours of Object.values(this.highlights)) {
-			for (const ticker of colours.keys()) colours.set(ticker, null);
+			for (const row of colours.keys()) colours.set(row, null);
 		}
 		for (const focus of [this.#selected, this.#hovered]) {
 			if (focus) this.#highlight(focus, this.highlights);
@@ -52,20 +59,14 @@ export class LocalHighlight {
 
 	/** @param {Focus} focus @param {Highlights} highlights */
 	#highlight(focus, { alliances, corps }) {
-		if (focus.type === 'alliance') {
-			alliances.set(focus.ticker, focus.ticker);
-			for (const corp of this.#corps()) {
-				if (normalizeTicker(corp.alliance_ticker) === focus.ticker) {
-					corps.set(corp.ticker, focus.ticker);
-				}
-			}
-			return;
+		for (const corp of this.#corps()) {
+			const alliance = normalizeTicker(corp.alliance_ticker);
+			const related =
+				focus.type === 'alliance' ? alliance === focus.ticker : corp.id === focus.corporation;
+			if (!related) continue;
+			corps.set(corp, focus.ticker);
+			alliances.set(alliance, focus.ticker);
 		}
-
-		const corp = this.#corps().find((c) => c.ticker === focus.ticker);
-		if (!corp) return;
-		corps.set(corp.ticker, corp.ticker);
-		alliances.set(normalizeTicker(corp.alliance_ticker), corp.ticker);
 	}
 
 	/** Selects the row, or deselects it when it is the selected one. @param {Focus} focus */
@@ -94,7 +95,7 @@ export class LocalHighlight {
 	}
 
 	/**
-	 * Clears the state; call it for every new list of corporations. Gives every ticker an
+	 * Clears the state; call it for every new list of corporations. Gives every row an
 	 * entry: a row that reads an existing key updates only when that key is set, while
 	 * reading a missing key would update every row on every hover.
 	 */
@@ -106,7 +107,7 @@ export class LocalHighlight {
 		corps.clear();
 		for (const corp of this.#corps()) {
 			alliances.set(normalizeTicker(corp.alliance_ticker), null);
-			corps.set(corp.ticker, null);
+			corps.set(corp, null);
 		}
 	}
 }
