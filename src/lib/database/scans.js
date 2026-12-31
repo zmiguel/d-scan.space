@@ -30,8 +30,8 @@ export async function getScanByID(id) {
 }
 
 /**
- * Timeline of a group: one row per scan with only the counters the timeline renders,
- * extracted in SQL so the (large) `data` JSON never leaves the database.
+ * Timeline of a group: one row per scan with only the counters the timeline renders, from
+ * their own columns, so the (large) `data` JSON is never read.
  * Uses scans_group_id_created_at_idx.
  * @param {string} groupId
  * @returns {Promise<Array<{ id: string, scan_type: 'local' | 'directional', created_at: Date,
@@ -45,9 +45,9 @@ export async function getScanTimeline(groupId) {
 				id: scans.id,
 				scan_type: scans.scan_type,
 				created_at: scans.created_at,
-				total_pilots: sql`(${scans.data} ->> 'total_pilots')::int`,
-				on_grid_objects: sql`(${scans.data} -> 'on_grid' ->> 'total_objects')::int`,
-				off_grid_objects: sql`(${scans.data} -> 'off_grid' ->> 'total_objects')::int`
+				total_pilots: scans.total_pilots,
+				on_grid_objects: scans.on_grid_objects,
+				off_grid_objects: scans.off_grid_objects
 			})
 			.from(scans)
 			.where(eq(scans.group_id, groupId))

@@ -12,6 +12,7 @@
 >
 	<div class="my-2 flex min-w-0 items-center rtl:space-x-reverse">
 		<Avatar
+			loading="lazy"
 			cornerStyle="rounded"
 			src="https://images.evetech.net/types/{item.id}/icon?size=32"
 			size="sm"

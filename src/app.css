@@ -50,6 +50,17 @@
 	background-color: var(--ticker-hover-dark) !important;
 }
 
+/* A chunk of 3rem rows; the size stands in until the chunk is first rendered. */
+.row-chunk {
+	content-visibility: auto;
+	contain-intrinsic-block-size: auto calc(var(--rows) * 3rem);
+}
+
+/* Inside the row: a chunk clips what is painted outside it. */
+.row-chunk > :focus-visible {
+	outline-offset: -2px;
+}
+
 /****************************************
 **           Custom user styles        **
 ****************************************/

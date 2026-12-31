@@ -2,15 +2,28 @@ import { SvelteMap } from 'svelte/reactivity';
 import { normalizeTicker } from './tickerStyles.js';
 
 /**
- * @typedef {{ type: 'alliance' | 'corp', ticker: string } | { type: 'pilot', id: number }} Focus
- * @typedef {{ alliances: Map<string, string>, corps: Map<string, string>, pilots: Map<number, string> }} Highlights
- *   ticker whose colour a highlighted row takes, by alliance ticker / corp ticker / pilot id
+ * @typedef {{ type: 'alliance' | 'corp' | 'pilot', ticker: string, id?: number, corporation?: number }} Focus
+ *   `ticker` sets the colour; `corporation` is the id of the focused corp or of the pilot's
+ * @typedef {{ alliances: Map<string, string | null>, corps: Map<object, string | null> }} Highlights
+ *   ticker whose colour a row takes (null: not highlighted), by alliance ticker / row of the
+ *   corporations list. Pilots take the colour of the corporation row they belong to. Neither
+ *   ticker nor id identifies that row: old scans can list a corporation in two alliances.
  */
 
 /** Pilots without an alliance share one row, whose ticker is normalizeTicker(null). */
 export const allianceFocus = (ticker) => ({ type: 'alliance', ticker: normalizeTicker(ticker) });
-export const corpFocus = (ticker) => ({ type: 'corp', ticker });
-export const pilotFocus = (id) => ({ type: 'pilot', id });
+export const corpFocus = (corp) => ({
+	type: 'corp',
+	id: corp.id,
+	ticker: corp.ticker,
+	corporation: corp.id
+});
+export const pilotFocus = (pilot) => ({
+	type: 'pilot',
+	id: pilot.id,
+	ticker: pilot.corporation.ticker,
+	corporation: pilot.corporation.id
+});
 
 const isSame = (a, b) => a?.type === b?.type && a?.ticker === b?.ticker && a?.id === b?.id;
 
@@ -25,57 +38,34 @@ export class LocalHighlight {
 	/** @type {Focus | null} */
 	#selected = $state.raw(null);
 	/** @type {Focus | null} */
-	#hovered = $state.raw(null);
+	#hovered = null;
 	#corps;
-	#pilots;
-	#highlights = $derived.by(() => this.#resolve());
+	/** @type {Highlights} */
+	highlights = { alliances: new SvelteMap(), corps: new SvelteMap() };
 
-	/**
-	 * @param {() => any[]} corps corporations with `ticker` and `alliance_ticker`
-	 * @param {() => any[]} pilots pilots with `id`, `corporation_ticker` and `alliance_ticker`
-	 */
-	constructor(corps, pilots) {
+	/** @param {() => any[]} corps corporations with `id`, `ticker` and `alliance_ticker` */
+	constructor(corps) {
 		this.#corps = corps;
-		this.#pilots = pilots;
 	}
 
-	/** @returns {Highlights} */
-	get highlights() {
-		return this.#highlights;
-	}
-
-	#resolve() {
-		const highlights = {
-			alliances: new SvelteMap(),
-			corps: new SvelteMap(),
-			pilots: new SvelteMap()
-		};
-		for (const focus of [this.#selected, this.#hovered]) {
-			if (focus) this.#highlight(focus, highlights);
+	#update() {
+		for (const colours of Object.values(this.highlights)) {
+			for (const row of colours.keys()) colours.set(row, null);
 		}
-		return highlights;
+		for (const focus of [this.#selected, this.#hovered]) {
+			if (focus) this.#highlight(focus, this.highlights);
+		}
 	}
 
 	/** @param {Focus} focus @param {Highlights} highlights */
-	#highlight(focus, { alliances, corps, pilots }) {
-		if (focus.type === 'alliance') {
-			const inAlliance = (row) => normalizeTicker(row.alliance_ticker) === focus.ticker;
-			alliances.set(focus.ticker, focus.ticker);
-			for (const corp of this.#corps().filter(inAlliance)) corps.set(corp.ticker, focus.ticker);
-			for (const pilot of this.#pilots().filter(inAlliance)) pilots.set(pilot.id, focus.ticker);
-			return;
-		}
-
-		const ticker =
-			focus.type === 'corp'
-				? focus.ticker
-				: this.#pilots().find((pilot) => pilot.id === focus.id)?.corporation_ticker;
-		const corp = this.#corps().find((c) => c.ticker === ticker);
-		if (!corp) return;
-		corps.set(ticker, ticker);
-		alliances.set(normalizeTicker(corp.alliance_ticker), ticker);
-		for (const pilot of this.#pilots()) {
-			if (pilot.corporation_ticker === ticker) pilots.set(pilot.id, ticker);
+	#highlight(focus, { alliances, corps }) {
+		for (const corp of this.#corps()) {
+			const alliance = normalizeTicker(corp.alliance_ticker);
+			const related =
+				focus.type === 'alliance' ? alliance === focus.ticker : corp.id === focus.corporation;
+			if (!related) continue;
+			corps.set(corp, focus.ticker);
+			alliances.set(alliance, focus.ticker);
 		}
 	}
 
@@ -83,16 +73,20 @@ export class LocalHighlight {
 	toggle(focus) {
 		this.#selected = isSame(this.#selected, focus) ? null : focus;
 		if (this.#selected) this.#hovered = null;
+		this.#update();
 	}
 
 	/** Hovering the selected row changes nothing. @param {Focus} focus */
 	hover(focus) {
 		this.#hovered = isSame(this.#selected, focus) ? null : focus;
+		this.#update();
 	}
 
 	/** Ends the hover only if this row is still the hovered one. @param {Focus} focus */
 	unhover(focus) {
-		if (isSame(this.#hovered, focus)) this.#hovered = null;
+		if (!isSame(this.#hovered, focus)) return;
+		this.#hovered = null;
+		this.#update();
 	}
 
 	/** @param {Focus} focus */
@@ -100,8 +94,20 @@ export class LocalHighlight {
 		return isSame(this.#selected, focus);
 	}
 
+	/**
+	 * Clears the state; call it for every new list of corporations. Gives every row an
+	 * entry: a row that reads an existing key updates only when that key is set, while
+	 * reading a missing key would update every row on every hover.
+	 */
 	reset() {
 		this.#selected = null;
 		this.#hovered = null;
+		const { alliances, corps } = this.highlights;
+		alliances.clear();
+		corps.clear();
+		for (const corp of this.#corps()) {
+			alliances.set(normalizeTicker(corp.alliance_ticker), null);
+			corps.set(corp, null);
+		}
 	}
 }
