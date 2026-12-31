@@ -5,7 +5,7 @@ import { db } from './client.js';
 import logger from '../logger.js';
 import { withSpan } from '../server/tracer.js';
 import { characters, corporations } from './schema.js';
-import { UPSERT_CHUNK_SIZE, inChunks, uniqueBy } from './batching.js';
+import { UPSERT_CHUNK_SIZE, inChunks, toUpsertRows } from './batching.js';
 import { claimDueRows } from './refresh.js';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
@@ -51,9 +51,10 @@ export async function applyCorporationAllianceChange(corporationId, allianceId) 
 						sql`${corporations.alliance_id} IS DISTINCT FROM ${allianceId}`
 					)
 				);
-			const updated = await tx
-				.update(characters)
-				.set({ alliance_id: allianceId })
+			// Locked in id order, like the character upserts, so the two cannot deadlock.
+			const members = tx
+				.select({ id: characters.id })
+				.from(characters)
 				.where(
 					and(
 						eq(characters.corporation_id, corporationId),
@@ -61,6 +62,12 @@ export async function applyCorporationAllianceChange(corporationId, allianceId) 
 						sql`${characters.alliance_id} IS DISTINCT FROM ${allianceId}`
 					)
 				)
+				.orderBy(characters.id)
+				.for('update');
+			const updated = await tx
+				.update(characters)
+				.set({ alliance_id: allianceId })
+				.where(inArray(characters.id, members))
 				.returning({ id: characters.id });
 			span.setAttributes({ 'db.characters.updated': updated.length });
 			return updated.length;
@@ -75,15 +82,14 @@ export async function addOrUpdateCorporationsDB(data) {
 			return;
 		}
 
-		const values = uniqueBy(
+		const values = toUpsertRows(
 			data.map((corporation) => ({
 				id: corporation.id,
 				name: corporation.name,
 				ticker: corporation.ticker,
 				alliance_id: corporation.alliance_id ?? null,
 				...(corporation.npc !== undefined && { npc: corporation.npc })
-			})),
-			(row) => row.id
+			}))
 		);
 
 		span.setAttributes({

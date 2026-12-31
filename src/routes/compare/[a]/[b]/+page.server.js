@@ -22,13 +22,11 @@ export async function load(event) {
 			span.setAttributes({ 'compare.before_id': a, 'compare.after_id': b });
 			if (a === b) error(400, 'Pick two different scans to compare.');
 
-			const [beforeRows, afterRows] = await withSpan(
+			const [before, after] = await withSpan(
 				'route.compare_detail.fetch_scans',
 				async () => Promise.all([getScanByID(a), getScanByID(b)]),
 				{ 'operation.type': 'read' }
 			);
-			const before = beforeRows?.[0];
-			const after = afterRows?.[0];
 			if (!before || !after) {
 				span.setAttributes({ 'response.status': 404 });
 				error(404, 'Scan not found');

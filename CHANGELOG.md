@@ -3,6 +3,32 @@
 Notable changes to D-Scan Space. Work in progress is tracked in
 [`docs/review-fixes-plan.md`](docs/review-fixes-plan.md).
 
+## Unreleased
+
+### Fixed
+
+- Local scans: when a corporation changed alliance, a scan updated the corporation but
+  left its other members in the old alliance until their own refresh. The scan now moves
+  all members, as the updater already did.
+- Link previews (text and image) counted pilots without an alliance as one extra alliance.
+  Scans stored before this fix show the right number too.
+- A pilot whose ESI cache expired in the same second as the scan was left out of it.
+- A local scan could request the same corporation from ESI several times. It now requests
+  each corporation and alliance once.
+- Scans and the updater could deadlock when they stored the same pilots, corporations or
+  alliances at the same time. Both now lock rows in id order.
+- The system search treated `%` and `_` as wildcards.
+
+### Changed
+
+- Traces: the span `server.characters.resolve` replaces `server.local.get_characters` and
+  `server.local.filter_characters`. The updater's `expired`, `cached` and
+  `corporation_alliance_changes` attributes moved from its characters span to the child
+  spans. Dashboards or alerts that use the old names need an update.
+- Internal: submitting a scan, resolving pilots, loading a scan for display, counting
+  d-scan objects and the Local tab highlighting each have one module now. The tests for
+  them run against an in-memory Postgres instead of mocked queries.
+
 ## 1.3.2 – 2026-10-02
 
 ### Added

@@ -1,5 +1,3 @@
-import { SvelteMap } from 'svelte/reactivity';
-
 export const SHIP_CATEGORY_ID = 6;
 
 export function listGroups(section) {
@@ -35,86 +33,94 @@ export function sortCategories(list) {
 	return [...ships, ...others];
 }
 
-export function collectAllLeaves(section) {
-	const items = [];
-	const visit = (node, categoryName, groupName) => {
+/**
+ * Leaves (types) of one grid side with their group and category. The parent of a leaf is
+ * its group and the outermost node its category, whatever the depth in between.
+ */
+function listLeaves(section) {
+	const leaves = [];
+	const visit = (node, category, group) => {
 		if (!node || typeof node !== 'object') return;
-
 		if (Array.isArray(node.objects) && node.objects.length > 0) {
-			const childHasObjects = node.objects.some((child) => Array.isArray(child?.objects));
-			const nextCategory = categoryName ?? node.name;
-			const nextGroup = childHasObjects ? groupName : node.name;
-			node.objects.forEach((child) => visit(child, nextCategory, nextGroup));
+			node.objects.forEach((child) => visit(child, category ?? node, node));
 			return;
 		}
-
 		const count = getNodeCount(node);
-		if (count > 0) {
-			items.push({
-				id: node.id,
-				name: node.name,
-				count,
-				category: categoryName,
-				group: groupName
-			});
-		}
+		if (count > 0) leaves.push({ node, category, group, count });
 	};
-
 	listGroups(section).forEach((node) => visit(node, null, null));
-	return items;
+	return leaves;
 }
 
-export function buildGroupStats(onGrid, offGrid) {
-	const map = new SvelteMap();
-	const addGroupItems = (section, location) => {
-		const visit = (node, groupInfo, categoryId) => {
-			if (!node || typeof node !== 'object') return;
-			if (Array.isArray(node.objects) && node.objects.length > 0) {
-				const childHasObjects = node.objects.some((child) => Array.isArray(child?.objects));
-				const nextGroupInfo = childHasObjects
-					? groupInfo
-					: {
-							id: node.id,
-							name: node.name,
-							categoryId
-						};
-				node.objects.forEach((child) => visit(child, nextGroupInfo, categoryId));
-				return;
-			}
+export function collectAllLeaves(section) {
+	return listLeaves(section).map(({ node, category, group, count }) => ({
+		id: node.id,
+		name: node.name,
+		count,
+		category: category?.name ?? null,
+		group: group?.name ?? null
+	}));
+}
 
-			if (!groupInfo?.id) return;
-			const count = getNodeCount(node);
-			if (count <= 0) return;
+/**
+ * @typedef {{ id: number, name: string, groupId: number | null, group: string | null,
+ *   categoryId: number, category: string | null, on: number, off: number, total: number }} TypeStat
+ */
 
-			const entry = map.get(groupInfo.id) ?? {
-				id: groupInfo.id,
-				name: groupInfo.name,
-				categoryId: groupInfo.categoryId,
+/**
+ * On/off-grid count per object type of a stored d-scan. Everything else that is counted
+ * in a d-scan is derived from this.
+ * @param {any} onGrid d-scan `on_grid` section
+ * @param {any} offGrid d-scan `off_grid` section
+ * @returns {TypeStat[]}
+ */
+export function buildTypeStats(onGrid, offGrid) {
+	const types = new Map();
+	const add = (section, side) => {
+		for (const { node, category, group, count } of listLeaves(section)) {
+			const entry = types.get(node.id) ?? {
+				id: node.id,
+				name: node.name,
+				groupId: group?.id ?? null,
+				group: group?.name ?? null,
+				categoryId: Number(category?.id),
+				category: category?.name ?? null,
 				on: 0,
 				off: 0,
 				total: 0
 			};
-
-			if (location === 'on') entry.on += count;
-			if (location === 'off') entry.off += count;
-			entry.total = entry.on + entry.off;
-			map.set(groupInfo.id, entry);
-		};
-
-		listGroups(section).forEach((node) => visit(node, null, Number(node?.id)));
+			entry[side] += count;
+			entry.total += count;
+			types.set(node.id, entry);
+		}
 	};
+	add(onGrid, 'on');
+	add(offGrid, 'off');
+	return [...types.values()];
+}
 
-	addGroupItems(onGrid, 'on');
-	addGroupItems(offGrid, 'off');
+/** On/off-grid count per group, ships first, then by total. */
+export function buildGroupStats(onGrid, offGrid) {
+	const groups = new Map();
+	for (const type of buildTypeStats(onGrid, offGrid)) {
+		if (!type.groupId) continue;
+		const entry = groups.get(type.groupId) ?? {
+			id: type.groupId,
+			name: type.group,
+			categoryId: type.categoryId,
+			on: 0,
+			off: 0,
+			total: 0
+		};
+		entry.on += type.on;
+		entry.off += type.off;
+		entry.total += type.total;
+		groups.set(type.groupId, entry);
+	}
 
-	const sorted = Array.from(map.values()).sort((a, b) => {
-		const totalDiff = b.total - a.total;
-		if (totalDiff !== 0) return totalDiff;
-		return a.name.localeCompare(b.name);
-	});
-
-	const ships = sorted.filter((group) => Number(group?.categoryId) === SHIP_CATEGORY_ID);
-	const others = sorted.filter((group) => Number(group?.categoryId) !== SHIP_CATEGORY_ID);
-
-	return [...ships, ...others];
+	const isShip = (group) => group.categoryId === SHIP_CATEGORY_ID;
+	return [...groups.values()].sort(
+		(a, b) =>
+			Number(isShip(b)) - Number(isShip(a)) || b.total - a.total || a.name.localeCompare(b.name)
+	);
 }

@@ -53,7 +53,7 @@ const entry = (a, b) => {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	mockGetScanByID.mockImplementation(async (id) => (scans[id] ? [scans[id]] : []));
+	mockGetScanByID.mockImplementation(async (id) => scans[id] ?? null);
 	mockGetScanTimeline.mockImplementation(async (groupId) =>
 		Object.values(scans)
 			.filter((s) => s.group_id === groupId)

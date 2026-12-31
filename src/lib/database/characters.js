@@ -6,7 +6,7 @@ import logger from '../logger.js';
 import { DOOMHEIM_ID } from '../server/constants.js';
 import { withSpan } from '../server/tracer.js';
 import { characters, corporations, alliances } from './schema.js';
-import { UPSERT_CHUNK_SIZE, inChunks, uniqueBy } from './batching.js';
+import { UPSERT_CHUNK_SIZE, inChunks, toUpsertRows } from './batching.js';
 import { claimDueRows } from './refresh.js';
 import { desc, eq, inArray, sql, and, isNull } from 'drizzle-orm';
 
@@ -65,7 +65,7 @@ export async function addOrUpdateCharactersDB(data) {
 
 		// One row per id: duplicates (e.g. the same pilot pasted as "bob" and "Bob", both
 		// resolved by ESI to one id) would make ON CONFLICT DO UPDATE fail.
-		const values = uniqueBy(
+		const values = toUpsertRows(
 			data.map((character) => ({
 				id: character.id,
 				name: character.name,
@@ -73,8 +73,7 @@ export async function addOrUpdateCharactersDB(data) {
 				corporation_id: character.corporation_id,
 				alliance_id: character.alliance_id ?? null,
 				esi_cache_expires: character.esi_cache_expires ?? null
-			})),
-			(row) => row.id
+			}))
 		);
 
 		span.setAttributes({

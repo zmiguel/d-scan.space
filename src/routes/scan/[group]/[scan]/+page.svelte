@@ -7,6 +7,8 @@
 	import { Toast } from 'flowbite-svelte';
 	import { browser } from '$app/environment';
 	import { buildGroupStats, SHIP_CATEGORY_ID } from '$lib/utils/directional.js';
+	import { countAlliances, topAlliances } from '$lib/utils/local.js';
+	import { formatUtcTimestamp } from '$lib/utils/time.js';
 
 	// Define the expected structure for data
 	/**
@@ -62,12 +64,7 @@
 		const region = typeof systemValue?.region === 'string' ? systemValue.region : null;
 		const security =
 			typeof systemValue?.security === 'number' ? systemValue.security.toFixed(2) : null;
-		const timestamp = data?.created_at
-			? new Date(data.created_at)
-					.toISOString()
-					.replace('T', ' ')
-					.replace(/\.\d+Z$/, '')
-			: '';
+		const timestamp = data?.created_at ? formatUtcTimestamp(data.created_at) : '';
 		const timeLabel = timestamp ? ` @ ${timestamp}` : '';
 		if (systemName || region) {
 			const securityLabel = security ?? '?';
@@ -85,23 +82,18 @@
 		if (local) {
 			const pilots = formatCount(local.total_pilots);
 			const corps = formatCount(local.total_corporations);
-			const alliances = formatCount(local.total_alliances);
+			const alliances = countAlliances(local);
 			const localBits = [];
 			if (pilots !== null) localBits.push(`${pilots} pilots`);
 			if (corps !== null) localBits.push(`${corps} corps`);
-			if (alliances !== null) localBits.push(`${alliances} alliances`);
-			parts.push(`Local: ${localBits.length ? localBits.join(', ') : 'no pilots'}`);
+			localBits.push(`${alliances} alliances`);
+			parts.push(`Local: ${localBits.join(', ')}`);
 
-			const topAlliances = Array.isArray(local.alliances)
-				? [...local.alliances]
-						.filter((alliance) => alliance?.name)
-						.sort((a, b) => (b?.character_count ?? 0) - (a?.character_count ?? 0))
-						.slice(0, 3)
-						.map((alliance) => `${alliance.name} (${formatCount(alliance.character_count) ?? 0})`)
-				: [];
-
-			if (topAlliances.length) {
-				parts.push(`Top: ${topAlliances.join(', ')}`);
+			const top = topAlliances(local, 3).map(
+				(alliance) => `${alliance.name} (${formatCount(alliance.character_count) ?? 0})`
+			);
+			if (top.length) {
+				parts.push(`Top: ${top.join(', ')}`);
 			}
 		}
 

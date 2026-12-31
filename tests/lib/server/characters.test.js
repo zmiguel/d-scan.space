@@ -1,423 +1,256 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-const mocks = vi.hoisted(() => ({
-	span: { setAttributes: () => {}, setStatus: () => {}, addEvent: () => {} }
-}));
-
-vi.mock('../../../src/lib/server/tracer.js', () => ({
-	withSpan: (name, fn) => fn(mocks.span)
-}));
-
-vi.mock('../../../src/lib/server/wrappers.js', () => ({
-	fetchGET: vi.fn(),
-	fetchPOST: vi.fn()
-}));
-
-vi.mock('../../../src/lib/server/corporations.js', () => ({
-	addOrUpdateCorporations: vi.fn()
-}));
-
-vi.mock('../../../src/lib/server/alliances.js', () => ({
-	addOrUpdateAlliances: vi.fn()
-}));
-
-vi.mock('../../../src/lib/database/characters.js', () => ({
-	addOrUpdateCharactersDB: vi.fn(),
-	biomassCharacters: vi.fn(),
-	getCharactersByName: vi.fn()
-}));
-
-vi.mock('../../../src/lib/database/corporations.js', () => ({
-	getCorporationsByID: vi.fn()
-}));
-
-vi.mock('../../../src/lib/database/alliances.js', () => ({
-	getAlliancesByID: vi.fn()
-}));
-
-vi.mock('../../../src/lib/logger.js', () => ({
-	default: { error: () => {}, warn: () => {}, info: () => {}, debug: () => {} }
-}));
-
-import {
-	addCharactersFromESI,
-	updateCharactersFromESI,
-	updateAffiliationsFromESI,
-	idsToCharacters
-} from '../../../src/lib/server/characters.js';
-import { fetchGET, fetchPOST } from '../../../src/lib/server/wrappers.js';
-import {
-	addOrUpdateCharactersDB,
-	biomassCharacters,
-	getCharactersByName
-} from '../../../src/lib/database/characters.js';
-import { getCorporationsByID } from '../../../src/lib/database/corporations.js';
-import { getAlliancesByID } from '../../../src/lib/database/alliances.js';
-import { _clearUnresolvableNames } from '../../../src/lib/server/unresolved-names.js';
-
-const ESI = 'https://esi.evetech.net';
-const IDS_URL = `${ESI}/universe/ids`;
-const AFFILIATION_URL = `${ESI}/characters/affiliation`;
-const DOOMHEIM = 1000001;
-
-/** @param {unknown} data @param {number} [status] @param {Record<string,string>} [headers] */
-const json = (data, status = 200, headers = {}) =>
-	new Response(JSON.stringify(data), { status, headers });
-
 /**
- * Fake ESI. `characters` maps id → { name, corporation_id, alliance_id? }.
- * Names resolve case-insensitively to the canonical name.
+ * Pilot resolution with real database modules (PGlite). Only ESI is faked.
  */
-function fakeEsi(characters, { deleted = [], failingGets = [] } = {}) {
-	const byName = new Map(
-		Object.entries(characters).map(([id, c]) => [
-			c.name.toLowerCase(),
-			{ id: Number(id), name: c.name }
-		])
-	);
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sql } from 'drizzle-orm';
 
-	fetchPOST.mockImplementation(async (url, body) => {
-		if (url === IDS_URL) {
-			const found = body.map((n) => byName.get(n.toLowerCase())).filter(Boolean);
-			return json(found.length ? { characters: found } : {});
-		}
-		if (url === AFFILIATION_URL) {
-			return json(
-				body
-					.filter((id) => characters[id])
-					.map((id) => ({
-						character_id: id,
-						corporation_id: characters[id].corporation_id,
-						...(characters[id].alliance_id && { alliance_id: characters[id].alliance_id })
-					}))
-			);
-		}
-		throw new Error(`unexpected POST ${url}`);
-	});
+vi.mock('../../../src/lib/database/client.js', async () =>
+	(await import('../../helpers/pglite.js')).createTestClient()
+);
+vi.mock('../../../src/lib/server/wrappers.js', () => ({ fetchGET: vi.fn(), fetchPOST: vi.fn() }));
 
-	fetchGET.mockImplementation(async (url) => {
-		const id = Number(url.split('/').pop());
-		if (deleted.includes(id)) return json({ error: 'Character has been deleted!' }, 404);
-		if (failingGets.includes(id)) return null;
-		const c = characters[id];
-		if (!c) return json({ error: 'not found' }, 404);
-		return json(
-			{
-				name: c.name,
-				corporation_id: 1, // stale cached value; affiliation must win
-				security_status: 1.5,
-				description: 'long bio',
-				title: 'CEO'
-			},
-			200,
-			{ expires: 'Thu, 01 Oct 2026 12:00:00 GMT' }
-		);
-	});
+import { closeDb, db } from '../../../src/lib/database/client.js';
+import { fetchGET, fetchPOST } from '../../../src/lib/server/wrappers.js';
+import { refreshCharacters, resolveCharacters } from '../../../src/lib/server/characters.js';
+import { claimCharactersForRefresh } from '../../../src/lib/database/characters.js';
+import { _clearUnresolvableNames } from '../../../src/lib/server/unresolved-names.js';
+import {
+	AFFILIATION_URL,
+	DETAILS_EXPIRE,
+	DOOMHEIM,
+	IDS_URL,
+	fakeEsi,
+	getIds,
+	json,
+	postBodies
+} from '../../helpers/esi.js';
+import { resetData } from '../../helpers/pglite.js';
+
+const CORP = 98000001;
+const ALLIANCE = 99000001;
+const esi = (data) => fakeEsi({ fetchGET, fetchPOST }, data);
+const query = async (statement) => (await db.execute(statement)).rows;
+const pilots = () =>
+	query(sql`SELECT id, corporation_id, alliance_id, deleted_at IS NOT NULL AS deleted
+		FROM characters ORDER BY id`);
+
+/** Stores pilots of CORP / ALLIANCE last refreshed two days ago. */
+async function storeStale(ids, { cached = false } = {}) {
+	for (const id of ids) {
+		await db.execute(sql`
+			INSERT INTO characters (id, name, corporation_id, alliance_id, updated_at, last_seen, esi_cache_expires)
+			VALUES (${id}, ${`Pilot ${id}`}, ${CORP}, ${ALLIANCE}, now() - interval '2 days', now(),
+				${cached ? DETAILS_EXPIRE : null})
+		`);
+	}
 }
 
-/** Bodies sent to a POST url. */
-const postBodies = (url) => fetchPOST.mock.calls.filter(([u]) => u === url).map(([, b]) => b);
-const getIds = () => fetchGET.mock.calls.map(([u]) => Number(u.split('/').pop()));
-const storedIds = () =>
-	addOrUpdateCharactersDB.mock.calls.flatMap(([rows]) => rows.map((r) => r.id));
-const biomassedIds = () => biomassCharacters.mock.calls.flatMap(([ids]) => ids);
+beforeEach(async () => {
+	vi.resetAllMocks();
+	_clearUnresolvableNames();
+	await resetData(db);
+});
+afterAll(() => closeDb());
 
-describe('characters service', () => {
-	beforeEach(() => {
-		vi.resetAllMocks();
-		_clearUnresolvableNames();
-		// every corporation/alliance lookup succeeds unless a test says otherwise
-		getCorporationsByID.mockImplementation(async (ids) => ids.map((id) => ({ id })));
-		getAlliancesByID.mockImplementation(async (ids) => ids.map((id) => ({ id })));
-		getCharactersByName.mockResolvedValue([]);
-	});
-
-	describe('addCharactersFromESI', () => {
-		it('stores characters with details from GET and affiliation from /characters/affiliation', async () => {
-			fakeEsi({
-				1: { name: 'Char One', corporation_id: 10, alliance_id: 100 },
-				2: { name: 'Char Two', corporation_id: 20 }
+describe('resolveCharacters', () => {
+	describe('names that are not stored yet', () => {
+		it('stores details from GET and the affiliation from /characters/affiliation', async () => {
+			esi({
+				characters: {
+					1: { name: 'Char One', corporation_id: CORP, alliance_id: ALLIANCE },
+					2: { name: 'Char Two', corporation_id: 20 }
+				}
 			});
 
-			await addCharactersFromESI(['Char One', 'Char Two']);
+			const resolved = await resolveCharacters(['cHaR oNe', 'Char Two']);
 
-			expect(addOrUpdateCharactersDB).toHaveBeenCalledTimes(1);
-			const rows = addOrUpdateCharactersDB.mock.calls[0][0];
-			expect(rows).toHaveLength(2);
-			const one = rows.find((r) => r.id === 1);
-			expect(one).toMatchObject({
-				id: 1,
-				name: 'Char One',
-				corporation_id: 10,
-				alliance_id: 100,
-				security_status: 1.5,
-				esi_cache_expires: new Date('2026-10-01T12:00:00Z')
-			});
-			expect(one).not.toHaveProperty('description');
-			expect(one).not.toHaveProperty('title');
-			expect(rows.find((r) => r.id === 2)).toMatchObject({ corporation_id: 20, alliance_id: null });
+			expect(resolved).toEqual([
+				expect.objectContaining({
+					id: 1,
+					name: 'Char One',
+					sec_status: 1.5,
+					corporation_ticker: 'CORP',
+					alliance_ticker: 'ALLY',
+					esi_cache_expires: new Date(DETAILS_EXPIRE)
+				}),
+				expect.objectContaining({ id: 2, corporation_ticker: 'C20', alliance_id: null })
+			]);
 		});
 
-		it('does not call ESI for an empty list', async () => {
-			await addCharactersFromESI([]);
-			expect(fetchPOST).not.toHaveBeenCalled();
-			expect(fetchGET).not.toHaveBeenCalled();
-		});
-
-		it('skips ESI when sanityCheck finds every name already stored', async () => {
-			getCharactersByName.mockResolvedValue([{ id: 1 }, { id: 2 }]);
-			fakeEsi({});
-
-			await addCharactersFromESI(['Char One', 'Char Two'], true);
-
-			expect(fetchPOST).not.toHaveBeenCalled();
-		});
-
-		it('still resolves names when sanityCheck finds only some stored', async () => {
-			getCharactersByName.mockResolvedValue([{ id: 1 }]);
-			fakeEsi({
-				1: { name: 'Char One', corporation_id: 10 },
-				2: { name: 'Char Two', corporation_id: 10 }
+		it('resolves names in batches of 500 and affiliations in batches of 1000', async () => {
+			const names = Array.from({ length: 1200 }, (_, i) => `Pilot ${i + 1}`);
+			esi({
+				characters: Object.fromEntries(
+					names.map((name, i) => [i + 1, { name, corporation_id: CORP, alliance_id: ALLIANCE }])
+				)
 			});
 
-			await addCharactersFromESI(['Char One', 'Char Two'], true);
+			expect(await resolveCharacters(names)).toHaveLength(1200);
 
-			expect(storedIds().sort()).toEqual([1, 2]);
+			expect(postBodies(fetchPOST, IDS_URL).map((b) => b.length)).toEqual([500, 500, 200]);
+			expect(postBodies(fetchPOST, AFFILIATION_URL).map((b) => b.length)).toEqual([1000, 200]);
 		});
 
-		it('resolves names in batches of 500', async () => {
-			fakeEsi({});
-			const names = Array.from({ length: 1200 }, (_, i) => `Pilot ${i}`);
+		it('asks ESI about unknown names only once, regardless of case', async () => {
+			esi({});
 
-			await addCharactersFromESI(names);
+			expect(await resolveCharacters(['Ghost', 'Nobody'])).toEqual([]);
+			await resolveCharacters(['ghost', 'NOBODY']);
 
-			const batches = postBodies(IDS_URL);
-			expect(batches.map((b) => b.length)).toEqual([500, 500, 200]);
-			expect(batches.flat()).toEqual(names);
+			expect(postBodies(fetchPOST, IDS_URL)).toEqual([['Ghost', 'Nobody']]);
 		});
 
-		it('negatively caches unknown names so they are not sent to /universe/ids again', async () => {
-			fakeEsi({ 1: { name: 'Char One', corporation_id: 10 } });
-
-			await addCharactersFromESI(['Char One', 'Ghost Pilot']);
-			fetchPOST.mockClear();
-
-			await addCharactersFromESI(['Char One', 'GHOST PILOT']);
-
-			expect(postBodies(IDS_URL)).toEqual([['Char One']]);
-		});
-
-		it('does not call ESI at all when every name is a cached miss', async () => {
-			fakeEsi({});
-			await addCharactersFromESI(['Ghost', 'Nobody']);
-			fetchPOST.mockClear();
-
-			await addCharactersFromESI(['ghost', 'NOBODY']);
-
-			expect(fetchPOST).not.toHaveBeenCalled();
-			expect(addOrUpdateCharactersDB).not.toHaveBeenCalled();
-		});
-
-		it('treats names resolved under a different case as found, not as misses', async () => {
-			fakeEsi({ 1: { name: 'Char One', corporation_id: 10 } });
-
-			await addCharactersFromESI(['cHaR oNe']);
-			expect(storedIds()).toEqual([1]);
-			expect(addOrUpdateCharactersDB.mock.calls[0][0][0].name).toBe('Char One');
-
-			fetchPOST.mockClear();
-			await addCharactersFromESI(['cHaR oNe']);
-			expect(postBodies(IDS_URL)).toEqual([['cHaR oNe']]);
-		});
-
-		it('does not cache misses when a /universe/ids batch failed', async () => {
-			fakeEsi({});
-			const names = Array.from({ length: 501 }, (_, i) => `Pilot ${i}`);
-			const ok = fetchPOST.getMockImplementation();
-			fetchPOST.mockImplementation(async (url, body) => (body.length === 1 ? null : ok(url, body)));
-
-			await addCharactersFromESI(names);
-			fetchPOST.mockClear();
-			fakeEsi({});
-
-			await addCharactersFromESI(names);
-
-			expect(postBodies(IDS_URL).flat()).toEqual(names);
-		});
-
-		it('still stores characters from successful batches when another batch fails', async () => {
-			const chars = Object.fromEntries(
-				Array.from({ length: 501 }, (_, i) => [
-					i + 1,
-					{ name: `Pilot ${i + 1}`, corporation_id: 10 }
-				])
-			);
-			fakeEsi(chars);
-			const ok = fetchPOST.getMockImplementation();
+		it('keeps successful batches and retries the names of a failed one next time', async () => {
+			const names = Array.from({ length: 501 }, (_, i) => `Pilot ${i + 1}`);
+			esi({
+				characters: Object.fromEntries(
+					names.map((name, i) => [i + 1, { name, corporation_id: CORP, alliance_id: ALLIANCE }])
+				)
+			});
+			const answer = fetchPOST.getMockImplementation();
 			fetchPOST.mockImplementation(async (url, body) =>
-				url === IDS_URL && body.length === 1 ? json({}, 503) : ok(url, body)
+				url === IDS_URL && body.length === 1 ? json({}, 503) : answer(url, body)
 			);
 
-			await addCharactersFromESI(Object.values(chars).map((c) => c.name));
+			expect(await resolveCharacters(names)).toHaveLength(500);
 
-			expect(storedIds()).toHaveLength(500);
+			fetchPOST.mockImplementation(answer);
+			expect(await resolveCharacters(names)).toHaveLength(501);
 		});
 	});
 
-	describe('idsToCharacters', () => {
-		it('requests affiliations in batches of 1000', async () => {
-			fakeEsi({});
-			const ids = Array.from({ length: 2500 }, (_, i) => i + 1);
+	it('returns a stale pilot as stored when ESI does not answer', async () => {
+		await storeStale([1]);
+		fetchPOST.mockResolvedValue(null);
 
-			await idsToCharacters(ids);
+		const [pilot] = await resolveCharacters(['Pilot 1']);
 
-			const batches = postBodies(AFFILIATION_URL);
-			expect(batches.map((b) => b.length)).toEqual([1000, 1000, 500]);
-			expect(batches.flat()).toEqual(ids);
-		});
+		expect(pilot).toMatchObject({ id: 1, corporation_ticker: 'CORP' });
+	});
+});
 
-		it('biomasses Doomheim characters without requesting their details', async () => {
-			fakeEsi({
-				1: { name: 'Alive', corporation_id: 10 },
-				2: { name: 'Dead', corporation_id: DOOMHEIM }
-			});
+describe('refreshCharacters', () => {
+	const refreshDue = async () =>
+		(await refreshCharacters(await claimCharactersForRefresh(100))).map((c) => c.id).sort();
 
-			const result = await idsToCharacters([1, 2]);
+	it('refetches details only when their ESI cache expired', async () => {
+		await storeStale([1]);
+		await storeStale([2], { cached: true });
+		const pilot = (id) => ({ name: `Pilot ${id}`, corporation_id: 20 });
+		esi({ characters: { 1: pilot(1), 2: pilot(2) } });
 
-			expect(biomassedIds()).toEqual([2]);
-			expect(getIds()).toEqual([1]);
-			expect(result.map((c) => c.id)).toEqual([1]);
-		});
+		expect(await refreshDue()).toEqual([1, 2]);
 
-		it('biomasses a character whose details answer 404 and leaves it out', async () => {
-			fakeEsi(
-				{
-					1: { name: 'Alive', corporation_id: 10 },
-					2: { name: 'Just Deleted', corporation_id: 10 }
-				},
-				{ deleted: [2] }
-			);
-
-			const result = await idsToCharacters([1, 2]);
-
-			expect(biomassCharacters).toHaveBeenCalledWith([2]);
-			expect(result.map((c) => c.id)).toEqual([1]);
-		});
-
-		it('leaves out characters whose details could not be fetched without biomassing them', async () => {
-			fakeEsi(
-				{
-					1: { name: 'Alive', corporation_id: 10 },
-					2: { name: 'Unlucky', corporation_id: 10 }
-				},
-				{ failingGets: [2] }
-			);
-
-			const result = await idsToCharacters([1, 2]);
-
-			expect(result.map((c) => c.id)).toEqual([1]);
-			expect(biomassedIds()).not.toContain(2);
-		});
-
-		it('takes corporation and alliance from the affiliation, not the cached details', async () => {
-			fakeEsi({ 1: { name: 'Mover', corporation_id: 10, alliance_id: 100 } });
-
-			const [character] = await idsToCharacters([1]);
-
-			expect(character).toMatchObject({ id: 1, corporation_id: 10, alliance_id: 100 });
-		});
+		expect(getIds(fetchGET, 'characters')).toEqual([1]);
+		expect(await pilots()).toEqual([
+			{ id: 1, corporation_id: 20, alliance_id: null, deleted: false },
+			{ id: 2, corporation_id: 20, alliance_id: null, deleted: false }
+		]);
 	});
 
-	describe('updateCharactersFromESI', () => {
-		it('returns and stores only characters whose corporation and alliance exist', async () => {
-			fakeEsi({
-				1: { name: 'Fine', corporation_id: 10, alliance_id: 100 },
-				2: { name: 'Corp Missing', corporation_id: 20 },
-				3: { name: 'Alliance Missing', corporation_id: 10, alliance_id: 200 },
-				4: { name: 'No Alliance', corporation_id: 10 }
-			});
-			getCorporationsByID.mockImplementation(async (ids) =>
-				ids.filter((id) => id !== 20).map((id) => ({ id }))
-			);
-			getAlliancesByID.mockImplementation(async (ids) =>
-				ids.filter((id) => id !== 200).map((id) => ({ id }))
-			);
+	it.each([
+		['expired', false],
+		['cached', true]
+	])('biomasses %s Doomheim pilots without requesting details', async (_label, cached) => {
+		await storeStale([1], { cached });
+		esi({ characters: { 1: { name: 'Pilot 1', corporation_id: DOOMHEIM } } });
 
-			const stored = await updateCharactersFromESI([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]);
+		expect(await refreshDue()).toEqual([]);
 
-			expect(stored.map((c) => c.id).sort()).toEqual([1, 4]);
-			expect(storedIds().sort()).toEqual([1, 4]);
-		});
-
-		it('returns an empty list when nothing could be fetched', async () => {
-			fetchPOST.mockResolvedValue(null);
-
-			await expect(updateCharactersFromESI([{ id: 1 }])).resolves.toEqual([]);
-			expect(fetchGET).not.toHaveBeenCalled();
-		});
+		expect(getIds(fetchGET, 'characters')).toEqual([]);
+		expect((await pilots())[0]).toMatchObject({ corporation_id: DOOMHEIM, deleted: true });
 	});
 
-	describe('updateAffiliationsFromESI', () => {
-		it('applies new affiliations without fetching character details', async () => {
-			fakeEsi({
-				1: { name: 'Joined Alliance', corporation_id: 11, alliance_id: 101 },
-				2: { name: 'Left Alliance', corporation_id: 22 }
-			});
+	it('biomasses a pilot whose details answer 404, but not one ESI failed to answer for', async () => {
+		await storeStale([1, 2]);
+		const pilot = (id) => ({
+			name: `Pilot ${id}`,
+			corporation_id: CORP,
+			alliance_id: ALLIANCE
+		});
+		esi({ characters: { 1: pilot(1), 2: pilot(2) }, deleted: [1], failing: [2] });
 
-			const stored = await updateAffiliationsFromESI([
-				{ id: 1, corporation_id: 10, alliance_id: null },
-				{ id: 2, corporation_id: 20, alliance_id: 200 }
-			]);
+		expect(await refreshDue()).toEqual([]);
 
-			expect(fetchGET).not.toHaveBeenCalled();
-			expect(stored).toEqual([
-				expect.objectContaining({ id: 1, corporation_id: 11, alliance_id: 101 }),
-				expect.objectContaining({ id: 2, corporation_id: 22, alliance_id: null })
-			]);
+		expect((await pilots()).map((p) => p.deleted)).toEqual([true, false]);
+	});
+
+	it('skips only pilots whose corporation or alliance could not be fetched', async () => {
+		await storeStale([1, 2, 3, 4]);
+		esi({
+			characters: {
+				1: { name: 'Fine', corporation_id: CORP, alliance_id: ALLIANCE },
+				2: { name: 'Corp missing', corporation_id: 20 },
+				3: { name: 'Alliance missing', corporation_id: 30, alliance_id: 200 }
+				// 4: not in the affiliation response
+			},
+			failing: [20, 200]
 		});
 
-		it('biomasses Doomheim characters and does not store them', async () => {
-			fakeEsi({
-				1: { name: 'Alive', corporation_id: 10 },
-				2: { name: 'Dead', corporation_id: DOOMHEIM }
-			});
+		expect(await refreshDue()).toEqual([1]);
 
-			const stored = await updateAffiliationsFromESI([
-				{ id: 1, corporation_id: 10, alliance_id: null },
-				{ id: 2, corporation_id: 10, alliance_id: null }
-			]);
+		expect((await pilots()).every((p) => p.corporation_id === CORP)).toBe(true);
+	});
 
-			expect(biomassedIds()).toEqual([2]);
-			expect(stored.map((c) => c.id)).toEqual([1]);
+	describe('corporation alliance changes', () => {
+		const NEW_ALLIANCE = 99000002;
+		const member = (alliance_id) => ({ name: 'Member', corporation_id: CORP, alliance_id });
+		const corporation = async () =>
+			(await query(sql`SELECT alliance_id FROM corporations WHERE id = ${CORP}`))[0].alliance_id;
+		const storeFreshMember = () =>
+			db.execute(sql`
+				INSERT INTO characters (id, name, corporation_id, alliance_id)
+				VALUES (9, 'Not refreshed', ${CORP}, ${ALLIANCE})
+			`);
+
+		it('moves a fresh corporation and its other members when refreshed members agree', async () => {
+			await storeStale([1, 2]);
+			await storeFreshMember();
+			esi({ characters: { 1: member(NEW_ALLIANCE), 2: member(NEW_ALLIANCE) } });
+
+			await refreshDue();
+
+			expect(await corporation()).toBe(NEW_ALLIANCE);
+			expect((await pilots()).map((p) => p.alliance_id)).toEqual(Array(3).fill(NEW_ALLIANCE));
 		});
 
-		it('leaves characters missing from the affiliation response untouched', async () => {
-			fakeEsi({ 1: { name: 'Known', corporation_id: 10 } });
+		it('clears the alliance when members report none', async () => {
+			await storeStale([1]);
+			await storeFreshMember();
+			esi({ characters: { 1: member(null) } });
 
-			const stored = await updateAffiliationsFromESI([
-				{ id: 1, corporation_id: 10, alliance_id: null },
-				{ id: 2, corporation_id: 20, alliance_id: null }
-			]);
+			await refreshDue();
 
-			expect(stored.map((c) => c.id)).toEqual([1]);
+			expect(await corporation()).toBeNull();
+			expect((await pilots()).map((p) => p.alliance_id)).toEqual([null, null]);
 		});
 
-		it('skips characters whose new corporation could not be stored', async () => {
-			fakeEsi({
-				1: { name: 'Stays', corporation_id: 10 },
-				2: { name: 'Moves', corporation_id: 30 }
+		it('leaves the corporation alone when members disagree, even if one value repeats', async () => {
+			await storeStale([1, 2, 3]);
+			await storeFreshMember();
+			esi({
+				characters: { 1: member(NEW_ALLIANCE), 2: member(99000003), 3: member(NEW_ALLIANCE) }
 			});
-			getCorporationsByID.mockImplementation(async (ids) =>
-				ids.filter((id) => id !== 30).map((id) => ({ id }))
-			);
 
-			const stored = await updateAffiliationsFromESI([
-				{ id: 1, corporation_id: 10, alliance_id: null },
-				{ id: 2, corporation_id: 20, alliance_id: null }
-			]);
+			await refreshDue();
 
-			expect(stored.map((c) => c.id)).toEqual([1]);
-			expect(storedIds()).toEqual([1]);
+			expect(await corporation()).toBe(ALLIANCE);
+			expect((await pilots()).at(-1).alliance_id).toBe(ALLIANCE);
+		});
+
+		it('does not clear members when the new alliance cannot be fetched', async () => {
+			await db.execute(sql`UPDATE corporations SET updated_at = now() - interval '2 days'`);
+			await storeStale([1]);
+			await storeFreshMember();
+			esi({
+				characters: { 1: member(200) },
+				corporations: { [CORP]: { alliance_id: 200 } },
+				failing: [200]
+			});
+
+			expect(await refreshDue()).toEqual([]);
+
+			expect((await pilots()).map((p) => p.alliance_id)).toEqual([ALLIANCE, ALLIANCE]);
 		});
 	});
 });

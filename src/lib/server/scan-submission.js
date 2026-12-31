@@ -1,14 +1,20 @@
 /**
- * Shared processing of a pasted scan for the create and update actions
- * (src/routes/scan/+page.server.js): normalize → limit → detect → build.
+ * A pasted scan from form to database, for the create and update actions
+ * (src/routes/scan/+page.server.js). In order: check the target group, normalize, limit,
+ * detect, build, store.
  *
  * Problems with the paste itself are returned as `{ ok: false, ... }` so the actions can
  * answer with `fail()` and the form keeps the pasted text and shows what is wrong
- * (including the first offending lines). Unexpected errors still throw.
+ * (including the first offending lines). A group the user cannot append to and a failed
+ * write throw SvelteKit's `error()`. Unexpected errors still throw.
  */
+import { error } from '@sveltejs/kit';
 import { createNewLocalScan } from './local.js';
 import { createNewDirectionalScan } from './directional.js';
+import { newScanGroupId, newScanId } from './ids.js';
+import { scansProcessedCounter } from './metrics.js';
 import { withSpan } from './tracer.js';
+import { createNewScan, getScanGroupByID, updateScan } from '../database/scans.js';
 import logger from '../logger.js';
 import { LOCAL_SCAN_MAX_LINES } from './constants.js';
 import { detectScanType, normalizeScanLines } from '../utils/scan_type.js';
@@ -67,7 +73,7 @@ function reject(status, reason, message, extra = {}) {
  * @param {any} [event] SvelteKit RequestEvent, to attach child spans to the request
  * @returns {Promise<ScanBuilt | ScanRejection>}
  */
-export async function buildScanFromSubmission(content, span, event) {
+async function buildScan(content, span, event) {
 	if (typeof content !== 'string' || content.trim() === '') {
 		return reject(400, 'missing_content', 'No scan content provided.');
 	}
@@ -143,6 +149,132 @@ export async function buildScanFromSubmission(content, span, event) {
 	}
 
 	return { ok: true, type, result, lineCount: lines.length };
+}
+
+/**
+ * Records why a request was refused and ends it with an error page.
+ * @param {import('@opentelemetry/api').Span} span
+ * @returns {never}
+ */
+function refuse(span, status, reason, message) {
+	span.setAttributes({ 'scan.error': reason, 'response.status': status });
+	logger.warn({ reason, status }, 'Scan update rejected');
+	error(status, message);
+}
+
+/**
+ * The group a scan is appended to. Groups created while logged out (created_by NULL) are
+ * collaborative by design: anyone with the link may append scans. Owned groups only
+ * accept scans from their owner.
+ */
+async function getAppendableGroup(groupId, userId, span) {
+	if (typeof groupId !== 'string' || !groupId) {
+		refuse(span, 400, 'missing_group', 'No scan group provided');
+	}
+	const group = await getScanGroupByID(groupId);
+	if (!group) refuse(span, 404, 'group_not_found', 'Scan group not found');
+	if (group.created_by && group.created_by !== userId) refuse(span, 403, 'forbidden', 'Forbidden');
+	return group;
+}
+
+/** Positive integer system id, or null (null/undefined/'' must not become 0). */
+function systemId(system) {
+	const id = Number(system.id ?? NaN);
+	return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** Whether both systems are known and are not the same one. */
+function isOtherSystem(groupSystem, scanSystem) {
+	if (!groupSystem || !scanSystem) return false;
+	const ids = [systemId(groupSystem), systemId(scanSystem)];
+	if (!ids.includes(null)) return ids[0] !== ids[1];
+	const [a, b] = [groupSystem, scanSystem].map((s) =>
+		String(s.name ?? '')
+			.trim()
+			.toLowerCase()
+	);
+	return !a || !b || a !== b;
+}
+
+/**
+ * Builds and stores a pasted scan.
+ * @param {{
+ *   content: unknown, isPublic?: boolean, appendTo?: unknown,
+ *   user: { id: string | null, characterName: string | null }
+ * }} submission raw form values. `appendTo`: group id to add the scan to; undefined
+ *   starts a new group with the given visibility
+ * @param {import('@opentelemetry/api').Span} span span of the calling action
+ * @param {any} [event] SvelteKit RequestEvent, to attach child spans to the request
+ * @returns {Promise<{ ok: true, groupId: string, scanId: string } | ScanRejection>}
+ */
+export async function submitScan({ content, isPublic = false, appendTo, user }, span, event) {
+	// Checked before any ESI/SDE work.
+	const group = appendTo === undefined ? null : await getAppendableGroup(appendTo, user.id, span);
+
+	const built = await buildScan(content, span, event);
+	if (!built.ok) return built;
+
+	// A d-scan from a different system than the group's starts a new, private group.
+	const split =
+		group !== null &&
+		built.type === 'directional' &&
+		isOtherSystem(group.system, built.result.system);
+	const append = group !== null && !split;
+	const groupId = append ? group.id : newScanGroupId();
+	const scanId = newScanId();
+	const visibility = group === null ? { 'scan.is_public': isPublic } : {};
+
+	span.setAttributes({
+		'scan.group_id': groupId,
+		'scan.id': scanId,
+		...visibility,
+		'user.id': user.id ?? 'anonymous',
+		'user.primary_character_name': user.characterName ?? 'anonymous',
+		...(split && {
+			'scan.group_id.original': group.id,
+			'scan.group_id.target': groupId,
+			'scan.system.mismatch': true,
+			'scan.system.existing': group.system.name ?? 'unknown',
+			'scan.system.inferred': built.result.system.name ?? 'unknown'
+		})
+	});
+
+	const row = {
+		scanGroupId: groupId,
+		scanId,
+		type: built.type,
+		data: built.result,
+		raw_data: content,
+		created_by: user.id,
+		primary_character_name: user.characterName
+	};
+	const spanName = append
+		? 'route.scan.persist_update_scan'
+		: split
+			? 'route.scan.persist_new_from_update_scan'
+			: 'route.scan.persist_new_scan';
+	try {
+		await withSpan(
+			spanName,
+			async () => (append ? updateScan(row) : createNewScan({ ...row, is_public: isPublic })),
+			{
+				'scan.group_id': groupId,
+				'scan.id': scanId,
+				'scan.type': built.type,
+				'scan.data_lines': built.lineCount,
+				...visibility
+			}
+		);
+	} catch (err) {
+		span.setAttributes({ 'scan.error': 'persist_failed', 'response.status': 500 });
+		logger.error({ err }, 'Failed to store scan data');
+		error(500, 'Failed to store scan data');
+	}
+
+	logger.info(`Stored scan with ID: ${scanId} in group: ${groupId}`);
+	scansProcessedCounter.add(1, { type: built.type, public: String(isPublic) });
+
+	return { ok: true, groupId, scanId };
 }
 
 /**

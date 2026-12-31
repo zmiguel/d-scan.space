@@ -1,7 +1,12 @@
 /**
- * Character lookups against ESI and their persistence.
+ * Characters with their corporation and alliance, kept current from ESI.
  *
- * Flow for a set of characters:
+ * - `resolveCharacters` (local scans) returns the stored characters for a list of names.
+ *   It fetches the missing and stale ones first.
+ * - `refreshCharacters` (updater) refetches the given stored characters.
+ *
+ * Both fetch everything first and store it in one step. A corporation or alliance shared
+ * by several pilots is therefore requested once. Flow:
  * 1. names → ids with POST /universe/ids (≤500 names per request, case-insensitive,
  *    returns canonical names; unknown names are omitted and negatively cached),
  * 2. ids → corporation/alliance with POST /characters/affiliation (≤1000 ids). This
@@ -12,7 +17,9 @@
  * 3. details (name, security status) with GET /characters/{id} for living characters,
  * 4. persistence: alliances → corporations → characters, skipping characters whose
  *    corporation/alliance could not be stored so one failed ESI lookup does not abort
- *    the whole batch on a foreign key.
+ *    the whole batch on a foreign key,
+ * 5. a corporation whose refreshed members report another alliance is moved to it with
+ *    all of its members, without waiting for its own refresh.
  *
  * Concurrency, retries and rate limiting are handled by the ESI client (wrappers.js).
  */
@@ -23,9 +30,11 @@ import {
 	biomassCharacters,
 	getCharactersByName
 } from '../database/characters.js';
-import { getCorporationsByID } from '../database/corporations.js';
+import { applyCorporationAllianceChange, getCorporationsByID } from '../database/corporations.js';
 import { getAlliancesByID } from '../database/alliances.js';
 import { chunk } from '../database/batching.js';
+import { isStale } from '../database/refresh.js';
+import { cacheHitCounter, cacheMissCounter } from './metrics.js';
 import { fetchGET, fetchPOST } from './wrappers.js';
 import { withSpan } from './tracer.js';
 import logger from '../logger.js';
@@ -159,7 +168,7 @@ async function separateBiomassed(affiliations) {
  * Deleted characters are biomassed and left out.
  * @param {number[]} ids
  */
-export async function idsToCharacters(ids) {
+async function idsToCharacters(ids) {
 	return await withSpan(
 		'server.characters.ids_to_characters',
 		async (span) => {
@@ -186,12 +195,29 @@ export async function idsToCharacters(ids) {
 }
 
 /**
+ * Alliance per corporation as reported by its members. Corporations whose members
+ * disagree (should not happen) are left out.
+ * @param {Array<{ corporation_id: number, alliance_id: number | null }>} characters
+ * @returns {Map<number, number | null>}
+ */
+function allianceByCorporation(characters) {
+	const byCorp = new Map();
+	const conflicted = new Set();
+	for (const { corporation_id: corpId, alliance_id: allianceId } of characters) {
+		if (byCorp.has(corpId) && byCorp.get(corpId) !== allianceId) conflicted.add(corpId);
+		byCorp.set(corpId, allianceId);
+	}
+	for (const corpId of conflicted) byCorp.delete(corpId);
+	return byCorp;
+}
+
+/**
  * Stores characters with their corporations and alliances. Characters whose
  * corporation or alliance could not be stored (ESI failure) are skipped instead of
  * failing the whole batch on the foreign key; they are refreshed on a later scan/run.
  * @returns {Promise<any[]>} the characters that were stored
  */
-async function addOrUpdateCharacters(data) {
+async function storeCharacters(data) {
 	return withSpan('server.characters.add_or_update', async (span) => {
 		if (data.length === 0) return [];
 
@@ -224,90 +250,131 @@ async function addOrUpdateCharacters(data) {
 				'Skipped characters whose corporation/alliance could not be fetched from ESI'
 			);
 		}
-		span.setAttributes({ 'characters.storable': storable.length, 'characters.skipped': skipped });
 
 		await addOrUpdateCharactersDB(storable);
+
+		const reported = allianceByCorporation(storable);
+		let allianceChanges = 0;
+		for (const { id, alliance_id } of storedCorps) {
+			if (!reported.has(id) || reported.get(id) === alliance_id) continue;
+			await applyCorporationAllianceChange(id, reported.get(id));
+			allianceChanges++;
+		}
+
+		span.setAttributes({
+			'characters.storable': storable.length,
+			'characters.skipped': skipped,
+			'characters.corporation_alliance_changes': allianceChanges
+		});
 		return storable;
 	});
 }
 
-/**
- * Adds characters that are not in the database yet, by name.
- * @param {string[]} names
- * @param {boolean} [sanityCheck] skip ESI when all names are already stored
- */
-export async function addCharactersFromESI(names, sanityCheck = false) {
-	await withSpan(
+/** Characters that are not stored yet, by name. @param {string[]} names */
+async function fetchByName(names) {
+	if (names.length === 0) return [];
+	return withSpan(
 		'server.characters.add_from_esi',
 		async () => {
-			if (!names || names.length === 0) {
-				logger.warn('Tried to add characters from ESI but characters array was empty');
-				return;
-			}
-
-			if (sanityCheck) {
-				const charactersInDB = await getCharactersByName(names);
-				if (charactersInDB.length === names.length) {
-					return;
-				}
-			}
-
 			const resolved = await resolveCharacterNames(names);
-			if (resolved.length === 0) {
-				return;
-			}
-
-			const characters = await idsToCharacters(resolved.map((c) => c.id));
-			await addOrUpdateCharacters(characters);
+			return idsToCharacters(resolved.map((c) => c.id));
 		},
-		{
-			'characters.add_from_esi': names.length,
-			sanity_check: sanityCheck
-		}
+		{ 'characters.add_from_esi': names.length }
 	);
 }
 
-/**
- * Full refresh (details + affiliation) of stored characters whose ESI cache expired.
- * @param {Array<{ id: number }>} data
- */
-export async function updateCharactersFromESI(data) {
-	return await withSpan(
+/** Details and affiliation of stored characters. @param {any[]} stored */
+async function fetchDetails(stored) {
+	if (stored.length === 0) return [];
+	return withSpan(
 		'server.characters.update_from_esi',
-		async () => {
-			const characters = await idsToCharacters(data.map((char) => char.id));
-			return addOrUpdateCharacters(characters);
-		},
-		{
-			'characters.update_from_esi': data.length
-		}
+		async () => idsToCharacters(stored.map((char) => char.id)),
+		{ 'characters.update_from_esi': stored.length }
 	);
 }
 
-/**
- * Affiliation-only refresh of stored characters whose details are still cached by ESI.
- * @param {Array<{ id: number, corporation_id: number, alliance_id: number | null }>} data
- */
-export async function updateAffiliationsFromESI(data) {
-	return await withSpan(
+/** Stored characters with their current affiliation. @param {any[]} stored */
+async function fetchAffiliations(stored) {
+	if (stored.length === 0) return [];
+	return withSpan(
 		'server.characters.update_affiliations_from_esi',
 		async () => {
-			const living = await separateBiomassed(await idsToAffiliations(data.map((c) => c.id)));
-			const affiliationMap = new Map(living.map((a) => [a.character_id, a]));
-
-			const updatedCharacters = [];
-			for (const char of data) {
-				const affiliation = affiliationMap.get(char.id);
-				if (!affiliation) continue;
-				char.corporation_id = affiliation.corporation_id;
-				char.alliance_id = affiliation.alliance_id ?? null;
-				updatedCharacters.push(char);
-			}
-
-			return addOrUpdateCharacters(updatedCharacters);
+			const living = await separateBiomassed(await idsToAffiliations(stored.map((c) => c.id)));
+			const byId = new Map(living.map((a) => [a.character_id, a]));
+			return stored
+				.filter((char) => byId.has(char.id))
+				.map((char) => ({
+					...char,
+					corporation_id: byId.get(char.id).corporation_id,
+					alliance_id: byId.get(char.id).alliance_id ?? null
+				}));
 		},
-		{
-			'characters.update_affiliations_from_esi': data.length
-		}
+		{ 'characters.update_affiliations_from_esi': stored.length }
 	);
+}
+
+/**
+ * ESI caches character details for days, so they are refetched only after that cache
+ * expired. Until then the affiliation, which is never stale, is enough.
+ * @param {any[]} stored
+ */
+async function fetchCurrent(stored) {
+	const now = Date.now();
+	const isCached = (char) => char.esi_cache_expires?.getTime() > now;
+	const fetched = await Promise.all([
+		fetchDetails(stored.filter((char) => !isCached(char))),
+		fetchAffiliations(stored.filter(isCached))
+	]);
+	return fetched.flat();
+}
+
+/**
+ * Refetches stored characters from ESI.
+ * @param {any[]} stored character rows
+ * @returns {Promise<any[]>} the characters that could be refreshed
+ */
+export async function refreshCharacters(stored) {
+	return storeCharacters(await fetchCurrent(stored));
+}
+
+/**
+ * Stored characters for names, with corporation and alliance names. Missing and stale
+ * characters are fetched from ESI first. Names ESI does not know are left out. Stale
+ * characters it could not refresh are returned as they were.
+ * @param {string[]} names unique regardless of case
+ * @returns {Promise<Awaited<ReturnType<typeof getCharactersByName>>>}
+ */
+export async function resolveCharacters(names) {
+	return withSpan('server.characters.resolve', async (span) => {
+		const stored = await getCharactersByName(names);
+		const storedNames = new Set(stored.map((c) => c.name.toLowerCase()));
+		const missing = names.filter((name) => !storedNames.has(name.toLowerCase()));
+		const stale = stored.filter(isStale);
+		const fresh = stored.length - stale.length;
+
+		cacheHitCounter.add(fresh, { resource: 'character' });
+		cacheMissCounter.add(missing.length + stale.length, { resource: 'character' });
+		span.setAttributes({
+			'characters.requested_count': names.length,
+			'characters.missing_count': missing.length,
+			'characters.stale_count': stale.length,
+			'characters.good_count': fresh,
+			'characters.cache_hit_rate': ((fresh / names.length) * 100).toFixed(2)
+		});
+		logger.info(`Missing: ${missing.length}, Stale: ${stale.length}, Good: ${fresh}`);
+
+		if (missing.length === 0 && stale.length === 0) return stored;
+
+		const fetched = await Promise.all([fetchByName(missing), fetchCurrent(stale)]);
+		await storeCharacters(fetched.flat());
+
+		// All names, not only the fetched ones: a corporation that changed alliance moves
+		// its fresh members too.
+		const resolved = await getCharactersByName(names);
+		span.setAttributes({
+			'characters.final_count': resolved.length,
+			'characters.unresolved_count': names.length - resolved.length
+		});
+		return resolved;
+	});
 }

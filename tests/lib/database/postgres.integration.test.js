@@ -9,27 +9,13 @@ vi.mock('../../../src/lib/server/tracer.js', () => ({
 	withSpan: (name, fn) => fn({ setAttributes() {}, addEvent() {} })
 }));
 
-vi.mock('../../../src/lib/database/client.js', async () => {
-	const { readFile } = await import('node:fs/promises');
-	const { PGlite } = await import('@electric-sql/pglite');
-	const { drizzle } = await import('drizzle-orm/pglite');
-	const client = new PGlite();
-	// Same statements, same order as drizzle's migrator. Executed with the simple query
-	// protocol because 0000 contains several statements without breakpoints, which
-	// PGlite's extended protocol (used by drizzle-orm/pglite's migrator) rejects.
-	const journal = JSON.parse(await readFile('./drizzle/meta/_journal.json', 'utf8'));
-	for (const { tag } of journal.entries) {
-		const migration = await readFile(`./drizzle/${tag}.sql`, 'utf8');
-		for (const statement of migration.split('--> statement-breakpoint')) {
-			if (statement.trim()) await client.exec(statement);
-		}
-	}
-	globalThis.__pgliteTestClient = client;
-	return { db: drizzle(client), pool: null };
-});
+vi.mock('../../../src/lib/database/client.js', async () =>
+	(await import('../../helpers/pglite.js')).createTestClient()
+);
 
 import { sql } from 'drizzle-orm';
-import { db } from '../../../src/lib/database/client.js';
+import { closeDb, db } from '../../../src/lib/database/client.js';
+import { resetData } from '../../helpers/pglite.js';
 import {
 	addOrUpdateCharactersDB,
 	biomassCharacters,
@@ -45,31 +31,27 @@ import {
 	SCAN_LIST_PAGE_SIZE,
 	updateScan
 } from '../../../src/lib/database/scans.js';
-import { getScanStats } from '../../../src/lib/database/stats.js';
+import {
+	getScanActivity,
+	getScanHighlights,
+	getScanStats
+} from '../../../src/lib/database/stats.js';
 import {
 	applyCorporationAllianceChange,
 	claimCorporationsForRefresh
 } from '../../../src/lib/database/corporations.js';
-import { addOrUpdateCategoriesDB, addOrUpdateGroupsDB } from '../../../src/lib/database/sde.js';
-
-async function resetData() {
-	await db.execute(sql`
-		TRUNCATE dev.scans, dev.scan_groups, characters, corporations, alliances, auth."user" CASCADE
-	`);
-	await db.execute(
-		sql`INSERT INTO alliances (id, name, ticker) VALUES (99000001, 'Alliance', 'ALLY')`
-	);
-	await db.execute(sql`
-		INSERT INTO corporations (id, name, ticker, alliance_id) VALUES
-			(98000001, 'Corp', 'CORP', 99000001), (1000001, 'Doomheim', '666', NULL)
-	`);
-}
+import {
+	addOrUpdateCategoriesDB,
+	addOrUpdateGroupsDB,
+	addOrUpdateSystemsDB,
+	addOrUpdateTypesDB,
+	searchSystemsByName
+} from '../../../src/lib/database/sde.js';
+import { createNewDirectionalScan } from '../../../src/lib/server/directional.js';
 
 describe('database (PGlite, all migrations applied)', () => {
-	beforeEach(resetData);
-	afterAll(async () => {
-		await globalThis.__pgliteTestClient?.close();
-	});
+	beforeEach(() => resetData(db));
+	afterAll(() => closeDb());
 
 	describe('characters', () => {
 		it('returns one live row per name, ignoring biomassed holders of the same name', async () => {
@@ -505,6 +487,83 @@ describe('database (PGlite, all migrations applied)', () => {
 
 			expect((await state()).every((r) => r.alliance_id === 99000001)).toBe(true);
 		});
+	});
+
+	describe('scan highlights', () => {
+		it('reads the scan data the d-scan builder stores', async () => {
+			await db.execute(sql`TRUNCATE inv_categories, systems CASCADE`);
+			await addOrUpdateCategoriesDB([
+				{ id: 2, name: 'Celestial' },
+				{ id: 6, name: 'Ship' }
+			]);
+			await addOrUpdateGroupsDB([
+				{ id: 6, name: 'Sun', category_id: 2 },
+				{ id: 25, name: 'Frigate', category_id: 6 }
+			]);
+			await addOrUpdateTypesDB([
+				{ id: 45041, name: 'Sun G5', group_id: 6 },
+				{ id: 587, name: 'Rifter', group_id: 25 }
+			]);
+			await addOrUpdateSystemsDB([
+				{
+					id: 30000142,
+					name: 'Jita',
+					constellation: 'Kimotoro',
+					region: 'The Forge',
+					sec_status: 0.9459
+				}
+			]);
+			const store = async (scanId, is_public, type, data) =>
+				createNewScan({ scanGroupId: scanId, scanId, is_public, type, data, raw_data: '' });
+			const dscan = await createNewDirectionalScan([
+				'45041\tJita - Star\tSun G5\t5 AU',
+				'587\tA\tRifter\t10 km',
+				'587\tB\tRifter\t10 km',
+				'587\tC\tRifter\t2 AU'
+			]);
+			const local = {
+				alliances: [
+					{ id: 1, name: 'Alliance', ticker: 'ALLY', character_count: 4 },
+					{ id: null, name: null, ticker: null, character_count: 2 }
+				],
+				total_pilots: 6
+			};
+			await store('public-dscan', true, 'directional', dscan);
+			await store('private-dscan', false, 'directional', dscan);
+			await store('public-local', true, 'local', local);
+
+			const highlights = await getScanHighlights();
+
+			expect(highlights.systems).toEqual([
+				{ name: 'Jita', region: 'The Forge', security: 0.9459, scans: 1 }
+			]);
+			expect(highlights.alliances).toEqual([{ name: 'Alliance', ticker: 'ALLY', pilots: 4 }]);
+			expect(highlights.shipGroups).toEqual(
+				expect.arrayContaining([
+					{ id: '25', name: 'Frigate', side: 'on', total: 4 },
+					{ id: '25', name: 'Frigate', side: 'off', total: 2 }
+				])
+			);
+			expect(highlights.shipGroups).toHaveLength(2);
+			expect(highlights.averages).toMatchObject({ avg_pilots: 6, avg_objects: 4 });
+			expect((await getScanActivity()).perDay).toEqual([
+				{ day: expect.any(String), local: 1, directional: 2 }
+			]);
+		});
+	});
+
+	it('searches systems by literal prefix: % and _ are not wildcards', async () => {
+		const system = (id, name) => ({
+			id,
+			name,
+			constellation: 'C',
+			region: 'R',
+			sec_status: 0
+		});
+		await addOrUpdateSystemsDB([system(1, 'A_1'), system(2, 'AB1')]);
+
+		expect((await searchSystemsByName('a_')).map((s) => s.name)).toEqual(['A_1']);
+		expect(await searchSystemsByName('%')).toEqual([]);
 	});
 
 	describe('SDE upserts', () => {

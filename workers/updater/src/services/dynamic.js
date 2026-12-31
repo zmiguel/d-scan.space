@@ -11,17 +11,10 @@ import {
 	claimAlliancesForRefresh
 } from '../../../../src/lib/database/alliances.js';
 import { claimCharactersForRefresh } from '../../../../src/lib/database/characters.js';
-import {
-	applyCorporationAllianceChange,
-	claimCorporationsForRefresh,
-	getCorporationsByID
-} from '../../../../src/lib/database/corporations.js';
+import { claimCorporationsForRefresh } from '../../../../src/lib/database/corporations.js';
 import { idsToAlliances } from '../../../../src/lib/server/alliances.js';
 import { idsToCorporations, storeCorporations } from '../../../../src/lib/server/corporations.js';
-import {
-	updateCharactersFromESI,
-	updateAffiliationsFromESI
-} from '../../../../src/lib/server/characters.js';
+import { refreshCharacters } from '../../../../src/lib/server/characters.js';
 import { withSpan } from '../../../../src/lib/server/tracer.js';
 import logger from '../../../../src/lib/logger.js';
 import {
@@ -40,8 +33,7 @@ import {
 /**
  * Updates all dynamic EVE Online data:
  * 1. checks that TQ is up,
- * 2. refreshes due characters (≤ BATCH_CHARACTERS) and propagates corporation alliance
- *    changes they reveal,
+ * 2. refreshes due characters (≤ BATCH_CHARACTERS),
  * 3. refreshes due corporations (≤ UPDATER_MAX_CORPORATIONS_PER_RUN),
  * 4. refreshes due alliances (≤ UPDATER_MAX_ALLIANCES_PER_RUN).
  *
@@ -111,25 +103,6 @@ async function getTQStatus() {
 	});
 }
 
-/**
- * Corporations whose alliance, according to freshly refreshed members, differs from the
- * stored one. Corporations whose members disagree (should not happen) are skipped.
- * @param {Array<{ corporation_id: number, alliance_id?: number | null }>} characters
- * @returns {Map<number, number | null>} corporation id -> alliance id reported by members
- */
-export function allianceByCorporation(characters) {
-	const byCorp = new Map();
-	const conflicted = new Set();
-	for (const { corporation_id: corpId, alliance_id } of characters) {
-		if (corpId == null) continue;
-		const allianceId = alliance_id ?? null;
-		if (byCorp.has(corpId) && byCorp.get(corpId) !== allianceId) conflicted.add(corpId);
-		else byCorp.set(corpId, allianceId);
-	}
-	for (const corpId of conflicted) byCorp.delete(corpId);
-	return byCorp;
-}
-
 async function updateCharacterData() {
 	return await withSpan(
 		'worker.dynamic.update_characters',
@@ -142,44 +115,12 @@ async function updateCharacterData() {
 			}
 			logger.info(`[DynUpdater] Refreshing ${claimed.length} characters.`);
 
-			// Details are cached by ESI for days: only refetch them when the cache expired;
-			// otherwise refresh the (never stale) affiliation only.
-			const now = Date.now();
-			const expired = claimed.filter(
-				(char) => !char.esi_cache_expires || new Date(char.esi_cache_expires).getTime() < now
-			);
-			const cached = claimed.filter(
-				(char) => char.esi_cache_expires && new Date(char.esi_cache_expires).getTime() >= now
-			);
-			span.setAttributes({
-				'cron.task.update_characters.expired': expired.length,
-				'cron.task.update_characters.cached': cached.length
-			});
-
-			const [refreshedDetails, refreshedAffiliations] = await Promise.all([
-				expired.length > 0 ? updateCharactersFromESI(expired) : [],
-				cached.length > 0 ? updateAffiliationsFromESI(cached) : []
-			]);
-			const refreshed = [...refreshedDetails, ...refreshedAffiliations];
+			const refreshed = await refreshCharacters(claimed);
 			charactersUpdatedCounter.add(refreshed.length);
 			span.setAttributes({
 				'cron.task.update_characters.refreshed': refreshed.length,
 				'cron.task.update_characters.not_refreshed': claimed.length - refreshed.length
 			});
-
-			// Members reveal corporation alliance changes before the corporation's own daily
-			// refresh: apply them to the corporation and all of its members right away.
-			const reported = allianceByCorporation(refreshed);
-			if (reported.size === 0) return;
-			const corporations = await getCorporationsByID([...reported.keys()]);
-			let changes = 0;
-			for (const corporation of corporations) {
-				const allianceId = reported.get(corporation.id) ?? null;
-				if ((corporation.alliance_id ?? null) === allianceId) continue;
-				await applyCorporationAllianceChange(corporation.id, allianceId);
-				changes++;
-			}
-			span.setAttributes({ 'cron.task.update_characters.corporation_alliance_changes': changes });
 		},
 		{ 'cron.task': 'update_characters' }
 	);
@@ -197,26 +138,14 @@ async function updateCorporationData() {
 			}
 			logger.info(`[DynUpdater] Refreshing ${claimed.length} corporations.`);
 
-			const fetched = (await idsToCorporations(claimed.map((c) => c.id))).filter(Boolean);
-			const { corporations: stored, allianceUnavailable } = await storeCorporations(fetched);
+			const fetched = await idsToCorporations(claimed.map((c) => c.id));
+			const { corporations: stored, allianceChanges } = await storeCorporations(fetched);
 			corporationsUpdatedCounter.add(stored.length);
-
-			// Corporations that joined/left/changed alliance: update their members too.
-			// Skipped when the new alliance could not be stored (it would wrongly clear it).
-			const previousAlliance = new Map(claimed.map((c) => [c.id, c.alliance_id ?? null]));
-			let changes = 0;
-			for (const corporation of stored) {
-				if (allianceUnavailable.has(corporation.id)) continue;
-				const allianceId = corporation.alliance_id ?? null;
-				if (previousAlliance.get(corporation.id) === allianceId) continue;
-				await applyCorporationAllianceChange(corporation.id, allianceId);
-				changes++;
-			}
 
 			span.setAttributes({
 				'cron.task.update_corporations.refreshed': stored.length,
 				'cron.task.update_corporations.not_refreshed': claimed.length - stored.length,
-				'cron.task.update_corporations.alliance_changes': changes
+				'cron.task.update_corporations.alliance_changes': allianceChanges
 			});
 		},
 		{ 'cron.task': 'update_corporations' }

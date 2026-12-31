@@ -25,19 +25,17 @@ export function chunk(items, size) {
 }
 
 /**
- * Keeps one item per key (the last one wins). `INSERT ... ON CONFLICT DO UPDATE` fails
- * when the same key appears twice in one statement ("cannot affect row a second time").
- * @template T, K
- * @param {T[]} items
- * @param {(item: T) => K} key
+ * Rows for a multi-row upsert: one per id (the last one wins), ordered by id.
+ * `INSERT ... ON CONFLICT DO UPDATE` fails when the same id appears twice in one statement
+ * ("cannot affect row a second time"), and concurrent upserts that lock shared rows in
+ * different orders can deadlock.
+ * @template {{ id: number }} T
+ * @param {T[]} rows
  * @returns {T[]}
  */
-export function uniqueBy(items, key) {
-	const byKey = new Map();
-	for (const item of items) {
-		byKey.set(key(item), item);
-	}
-	return [...byKey.values()];
+export function toUpsertRows(rows) {
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
 /**

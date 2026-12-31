@@ -9,7 +9,7 @@
  *
  * Colour classes are literal strings so Tailwind generates them.
  */
-import { SHIP_CATEGORY_ID, getNodeCount, listGroups } from './directional.js';
+import { buildTypeStats, SHIP_CATEGORY_ID } from './directional.js';
 
 export const SHIP_CLASSES = [
 	{
@@ -216,46 +216,14 @@ export function summarizeShips(groupStats) {
 }
 
 /**
- * On/off-grid count per ship type, with its group id.
- * @param {any} onGrid d-scan `on_grid` section
- * @param {any} offGrid d-scan `off_grid` section
- */
-function shipTypeCounts(onGrid, offGrid) {
-	const types = new Map();
-	const add = (section, side) => {
-		for (const category of listGroups(section)) {
-			if (Number(category?.id) !== SHIP_CATEGORY_ID) continue;
-			for (const group of category.objects ?? []) {
-				for (const type of group?.objects ?? []) {
-					const count = getNodeCount(type);
-					if (count <= 0) continue;
-					const entry = types.get(type.id) ?? {
-						id: type.id,
-						groupId: group.id,
-						on: 0,
-						off: 0,
-						total: 0
-					};
-					entry[side] += count;
-					entry.total += count;
-					types.set(type.id, entry);
-				}
-			}
-		}
-	};
-	add(onGrid, 'on');
-	add(offGrid, 'off');
-	return [...types.values()];
-}
-
-/**
  * Ships per fleet role (SHIP_ROLES order, non-combat last); adds up to the ship total.
  * @param {any} onGrid d-scan `on_grid` section
  * @param {any} offGrid d-scan `off_grid` section
  */
 export function summarizeRoles(onGrid, offGrid) {
 	const buckets = new Map(SHIP_ROLES.map((role) => [role.key, emptyBucket(role, { types: [] })]));
-	for (const type of shipTypeCounts(onGrid, offGrid)) {
+	for (const type of buildTypeStats(onGrid, offGrid)) {
+		if (type.categoryId !== SHIP_CATEGORY_ID) continue;
 		const bucket = buckets.get(shipRole(type.groupId, type.id).key);
 		addCounts(bucket, type);
 		bucket.target.types.push(type.id);

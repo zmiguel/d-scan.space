@@ -1,4 +1,5 @@
 <script>
+	import { formatUtcTimestamp } from '$lib/utils/time.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { Timeline, Badge } from 'flowbite-svelte';
@@ -32,13 +33,6 @@
 		}
 		return map;
 	});
-
-	function formatTimestamp(timestamp) {
-		return new Date(timestamp)
-			.toISOString()
-			.replace('T', ' ')
-			.replace(/\.\d+Z$/, '');
-	}
 
 	function formatScanType(scanType) {
 		return scanType.charAt(0).toUpperCase() + scanType.slice(1) + ' Scan';
@@ -79,7 +73,7 @@
 			{#each sortedRelatedScans as scan (scan.id)}
 				{@const diff = getDiff(scan)}
 				{@const isCurrent = scan.id === data.params?.scan}
-				<HtmlTimelineItem date={formatTimestamp(scan.created_at)} classLi="mb-2">
+				<HtmlTimelineItem date={formatUtcTimestamp(scan.created_at)} classLi="mb-2">
 					{#snippet icon()}
 						<span
 							class="absolute -start-3 flex h-6 w-6 items-center justify-center rounded-full bg-primary-200 dark:bg-primary-900"

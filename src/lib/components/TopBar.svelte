@@ -9,6 +9,7 @@
 	import { browser } from '$app/environment';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
+	import { formatUtcTimestamp } from '$lib/utils/time.js';
 	import { securityBadgeColor as badgeColorFor } from '$lib/utils/secStatus.js';
 	import { copyText, scanGroupUrl } from '$lib/utils/clipboard.js';
 	import CompareDialog from '$lib/components/compare/CompareDialog.svelte';
@@ -48,16 +49,7 @@
 	const region = $derived(data.system?.region ?? 'Unknown Region');
 	const canEditSystem = $derived(Boolean(data?.canEditSystem));
 
-	// Format the timestamp using ISO 8601 format with UTC
-	const formattedTimestamp = $derived(
-		data.created_at
-			? new Date(data.created_at)
-					.toISOString()
-					.replace('T', ' ')
-					.replace(/\.\d+Z$/, '')
-			: ''
-	);
-	// This converts "2025-06-15T14:30:00.000Z" to "2025-06-15 14:30:00 UTC"
+	const formattedTimestamp = $derived(data.created_at ? formatUtcTimestamp(data.created_at) : '');
 
 	async function fetchSystemSuggestions(query) {
 		if (!browser) {
