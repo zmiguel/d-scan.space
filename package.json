@@ -53,7 +53,7 @@
 		"@electric-sql/pglite": "^0.6.4",
 		"@eslint/compat": "^2.1.1",
 		"@eslint/js": "^10.0.1",
-		"@sveltejs/adapter-node": "^5.5.8",
+		"@sveltejs/adapter-node": "^6.0.8",
 		"@sveltejs/vite-plugin-svelte": "^7.4.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/node": "^26.6.12",
