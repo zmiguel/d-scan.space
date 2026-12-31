@@ -3,6 +3,37 @@
 Notable changes to D-Scan Space. Work in progress is tracked in
 [`docs/review-fixes-plan.md`](docs/review-fixes-plan.md).
 
+## Unreleased
+
+### Fixed
+
+- `/switch-main` could redirect to another site for a crafted return path (`/.//host`).
+- A database error while adding a character could put that character on a new, separate
+  account. The sign-in now fails instead, and a retry works.
+- A session that had ended because its character moved to another EVE account could still
+  add a character from an old tab, and was valid again after that.
+
+### Changed
+
+- Auth.js is gone. EVE SSO sign-in, sessions and character linking are the app's own code
+  now (`src/auth.js`). Nobody has to log in again: existing sessions stay valid, also when
+  going back to 1.3.4. There is no database migration.
+- A sign-in that fails shows the reason and a login button on `/auth/signin`, for example
+  when the character is already linked to another account. After a retry you land on the
+  page you started from.
+- A database outage no longer logs out the visitors who load a page during it.
+- `AUTH_TRUST_HOST` has no effect any more and can be removed. The EVE SSO callback URL is
+  built from `ORIGIN`, which must be the public URL of the site. The Auth.js variables
+  `AUTH_URL`, `AUTH_REDIRECT_PROXY_URL` and `AUTH_SECRET_1` to `AUTH_SECRET_3`, which were
+  never documented here, are not read either.
+- SvelteKit 3, adapter-node 6 and TypeScript 7, which Auth.js was blocking. `npm audit`
+  finds nothing for the app any more.
+- SvelteKit no longer logs 404s, and its log line for an unexpected error has the stack but
+  not the request path. Traces have both.
+- A rejected scan answers with its real HTTP status (413, 418, …); SvelteKit 2 always
+  answered with 200. The message on the page is the same. Request metrics by status show
+  more 4xx, and a proxy that replaces 4xx pages must leave `/scan` alone.
+
 ## 1.3.4 – 2026-12-31
 
 ### Fixed

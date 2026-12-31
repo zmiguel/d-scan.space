@@ -53,7 +53,7 @@ describe('enforceOwnerOnSignIn', () => {
 		expect(mockDetach).not.toHaveBeenCalled();
 	});
 
-	it('unlinks a transferred character from the previous user before Auth.js resolves it', async () => {
+	it('unlinks a transferred character from the previous user before the sign-in looks it up', async () => {
 		mockGetEveAccount.mockResolvedValue({ userId: 'seller', ownerHash: 'owner-old' });
 		mockDetach.mockResolvedValue('seller');
 
@@ -103,8 +103,8 @@ describe('validateSessionOwner', () => {
 		await expect(validateSessionOwner({ sub: 'u1', characterId: 1001 })).resolves.toBe(true);
 	});
 
-	it('keeps the session when the database lookup fails', async () => {
+	it('does not vouch for the session when the database lookup fails', async () => {
 		mockGetEveAccount.mockRejectedValue(new Error('db down'));
-		await expect(validateSessionOwner(token)).resolves.toBe(true);
+		await expect(validateSessionOwner(token)).rejects.toThrow('db down');
 	});
 });

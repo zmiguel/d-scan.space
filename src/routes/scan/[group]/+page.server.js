@@ -1,5 +1,5 @@
-import { getLatestScanIdInGroup, getScanGroupByID } from '$lib/database/scans.js';
-import { withSpan } from '$lib/server/tracer.js';
+import { getLatestScanIdInGroup, getScanGroupByID } from '#lib/database/scans.js';
+import { withSpan } from '#lib/server/tracer.js';
 import { error, redirect } from '@sveltejs/kit';
 
 export async function load(event) {

@@ -2,6 +2,10 @@
 	"name": "d-scan-space",
 	"version": "1.3.4",
 	"private": true,
+	"imports": {
+		"#lib/*": "./src/lib/*",
+		"#auth": "./src/auth.js"
+	},
 	"engines": {
 		"node": ">=26.0.0"
 	},
@@ -23,8 +27,6 @@
 		"db:studio": "node --env-file-if-exists=.env node_modules/drizzle-kit/bin.cjs studio"
 	},
 	"dependencies": {
-		"@auth/drizzle-adapter": "^1.11.3",
-		"@auth/sveltekit": "^1.11.3",
 		"@opentelemetry/api": "^1.10.0",
 		"@opentelemetry/auto-instrumentations-node": "^0.85.0",
 		"@opentelemetry/core": "^3.2.0",
@@ -36,7 +38,7 @@
 		"@opentelemetry/sdk-node": "^0.303.0",
 		"@opentelemetry/semantic-conventions": "^1.45.0",
 		"@resvg/resvg-wasm": "^2.6.2",
-		"@sveltejs/kit": "^2.70.4",
+		"@sveltejs/kit": "^3.7.1",
 		"drizzle-orm": "^0.45.4",
 		"flowbite": "^5.0.0",
 		"flowbite-svelte": "^1.33.1",
@@ -53,7 +55,8 @@
 		"@electric-sql/pglite": "^0.6.4",
 		"@eslint/compat": "^2.1.1",
 		"@eslint/js": "^10.0.1",
-		"@sveltejs/adapter-node": "^5.5.8",
+		"@sveltejs/adapter-node": "^6.0.9",
+		"@sveltejs/ts-content-mapper": "^0.2.2",
 		"@sveltejs/vite-plugin-svelte": "^7.4.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/node": "^26.6.12",
@@ -61,8 +64,8 @@
 		"@vitest/coverage-v8": "^5.1.2",
 		"drizzle-kit": "^0.31.11",
 		"eslint": "^10.17.0",
-		"eslint-config-prettier": "^10.2.0",
-		"eslint-plugin-svelte": "^3.24.1",
+		"eslint-config-prettier": "^10.3.0",
+		"eslint-plugin-svelte": "^3.25.0",
 		"globals": "^17.15.1",
 		"pino-pretty": "^13.2.0",
 		"prettier": "^3.10.3",
@@ -70,8 +73,13 @@
 		"prettier-plugin-tailwindcss": "^0.8.1",
 		"svelte-check": "^4.8.2",
 		"tailwindcss": "^4.3.5",
-		"typescript": "^6.0.3",
+		"typescript": "^7.1.2",
 		"vite": "^8.4.6",
 		"vitest": "^5.1.2"
+	},
+	"overrides": {
+		"@esbuild-kit/core-utils": {
+			"esbuild": "^0.28.2"
+		}
 	}
 }

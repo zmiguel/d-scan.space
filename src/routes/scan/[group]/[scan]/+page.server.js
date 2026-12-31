@@ -1,7 +1,7 @@
-import { getScanGroupByID, setScanGroupSystemIfOwnerAndUnset } from '$lib/database/scans.js';
-import { getSystemByName } from '$lib/database/sde.js';
-import { getScanView } from '$lib/server/scan-view.js';
-import { withSpan } from '$lib/server/tracer.js';
+import { getScanGroupByID, setScanGroupSystemIfOwnerAndUnset } from '#lib/database/scans.js';
+import { getSystemByName } from '#lib/database/sde.js';
+import { getScanView } from '#lib/server/scan-view.js';
+import { withSpan } from '#lib/server/tracer.js';
 import { error, fail, redirect } from '@sveltejs/kit';
 
 /** @satisfies {import('./$types').Actions} */

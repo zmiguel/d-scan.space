@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import MetaTags from '$lib/components/MetaTags.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
 
 	const blame = $derived.by(() => {
 		const status = page.status ?? 0;

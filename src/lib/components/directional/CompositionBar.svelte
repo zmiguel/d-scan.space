@@ -1,5 +1,5 @@
 <script>
-	import { summarizeObjects, summarizeRoles, summarizeShips } from '$lib/utils/shipClasses.js';
+	import { summarizeObjects, summarizeRoles, summarizeShips } from '#lib/utils/shipClasses.js';
 
 	/**
 	 * Scan composition: ships by hull class, ships by fleet role (same scale) and non-ship
@@ -12,7 +12,7 @@
 	 *   groupStats: Array<{ id: number, name: string, categoryId: number | string, on: number, off: number, total: number }>,
 	 *   onGrid: any,
 	 *   offGrid: any,
-	 *   highlight: import('$lib/utils/groupHighlight.svelte.js').GroupHighlight
+	 *   highlight: import('#lib/utils/groupHighlight.svelte.js').GroupHighlight
 	 * }}
 	 */
 	let { groupStats, onGrid, offGrid, highlight } = $props();

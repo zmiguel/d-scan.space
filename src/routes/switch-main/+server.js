@@ -1,9 +1,9 @@
-import { db } from '$lib/database/client';
-import { authAccounts, authUsers } from '$lib/database/schema';
-import { EVE_PROVIDER, characterImage, parseCharacterId } from '$lib/database/accounts';
-import { safeRedirectPath } from '$lib/server/redirects';
+import { db } from '#lib/database/client.js';
+import { authAccounts, authUsers } from '#lib/database/schema.js';
+import { EVE_PROVIDER, characterImage, parseCharacterId } from '#lib/database/accounts.js';
+import { safeRedirectPath } from '#lib/server/redirects.js';
 import { and, eq } from 'drizzle-orm';
-import { withSpan } from '$lib/server/tracer.js';
+import { withSpan } from '#lib/server/tracer.js';
 
 /** @type {import('./$types').RequestHandler} */
 export async function POST(event) {

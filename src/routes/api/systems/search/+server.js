@@ -1,6 +1,5 @@
-import { json } from '@sveltejs/kit';
-import { searchSystemsByName } from '$lib/database/sde.js';
-import { withSpan } from '$lib/server/tracer.js';
+import { searchSystemsByName } from '#lib/database/sde.js';
+import { withSpan } from '#lib/server/tracer.js';
 
 export async function GET(event) {
 	return await withSpan(
@@ -14,7 +13,7 @@ export async function GET(event) {
 					'auth.logged_in': false,
 					'response.status': 401
 				});
-				return json({ message: 'Unauthorized' }, { status: 401 });
+				return Response.json({ message: 'Unauthorized' }, { status: 401 });
 			}
 
 			const query = event.url.searchParams.get('q') ?? '';
@@ -28,7 +27,7 @@ export async function GET(event) {
 				'system.results_count': systems.length
 			});
 
-			return json({ systems });
+			return Response.json({ systems });
 		},
 		{},
 		{},

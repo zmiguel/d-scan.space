@@ -1,7 +1,7 @@
 <script>
 	import {} from 'flowbite-svelte';
 	import { resolve } from '$app/paths';
-	import MetaTags from '$lib/components/MetaTags.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
 </script>
 
 <MetaTags

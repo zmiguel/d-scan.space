@@ -1,5 +1,5 @@
 <script>
-	import TruncatedText from '$lib/components/TruncatedText.svelte';
+	import TruncatedText from '#lib/components/TruncatedText.svelte';
 
 	/** Type name with its group in brackets; full text in a tooltip when truncated. */
 	let { item } = $props();

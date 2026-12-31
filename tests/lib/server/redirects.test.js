@@ -10,6 +10,7 @@ describe('safeRedirectPath', () => {
 		['protocol-relative', '//evil.example/path'],
 		['backslash', '/\\evil.example'],
 		['tab-smuggled protocol-relative', '/\t/evil.example'],
+		['dot-segment protocol-relative', '/.//evil.example'],
 		['absolute URL', 'https://evil.example/'],
 		['relative path', 'scan/abc'],
 		['empty', ''],

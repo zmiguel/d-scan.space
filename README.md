@@ -117,16 +117,15 @@ All runtime configuration is via environment variables. The canonical list (with
 | `ESI_MAX_CONCURRENCY`    | `32`    | ESI requests in flight per process (app and worker separately).             |
 | `ESI_REQUEST_TIMEOUT_MS` | `15000` | Per-attempt ESI timeout.                                                    |
 
-### Auth.js / EVE SSO
+### Auth / EVE SSO
 
-| Name                    | Default | Description                                                                  |
-| ----------------------- | ------- | ---------------------------------------------------------------------------- |
-| `AUTH_SECRET`           | ``      | Secret used by Auth.js to sign/encrypt session data.                         |
-| `AUTH_EVEONLINE_ID`     | ``      | EVE SSO OAuth client ID from CCP Developer Portal.                           |
-| `AUTH_EVEONLINE_SECRET` | ``      | EVE SSO OAuth client secret from CCP Developer Portal.                       |
-| `AUTH_TRUST_HOST`       | `true`  | Trust `X-Forwarded-*` host/proto headers (recommended behind proxy/ingress). |
+| Name                    | Default | Description                                            |
+| ----------------------- | ------- | ------------------------------------------------------ |
+| `AUTH_SECRET`           | ``      | Secret used to sign/encrypt session data.              |
+| `AUTH_EVEONLINE_ID`     | ``      | EVE SSO OAuth client ID from CCP Developer Portal.     |
+| `AUTH_EVEONLINE_SECRET` | ``      | EVE SSO OAuth client secret from CCP Developer Portal. |
 
-EVE SSO callback URL must be set to `<ORIGIN>/auth/callback/eveonline`.
+EVE SSO callback URL must be set to `<ORIGIN>/auth/callback/eveonline`. The app builds it from `ORIGIN`, so set `ORIGIN` to the public URL.
 
 ### Migrations / runtime flags
 

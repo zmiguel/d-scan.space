@@ -1,7 +1,7 @@
 <script>
 	import { Button } from 'flowbite-svelte';
 	import { resolve } from '$app/paths';
-	import { formatUtcTimestamp } from '$lib/utils/time.js';
+	import { formatUtcTimestamp } from '#lib/utils/time.js';
 
 	/**
 	 * Server-paginated scan list shared by /scans and /my-scans.

@@ -1,6 +1,6 @@
 <script>
 	import { Accordion, AccordionItem, Badge } from 'flowbite-svelte';
-	import { collectAllLeaves, sortByTotal } from '$lib/utils/directional.js';
+	import { collectAllLeaves, sortByTotal } from '#lib/utils/directional.js';
 	import ItemRow from './ItemRow.svelte';
 
 	/**
@@ -11,7 +11,7 @@
 	 *   color: 'red' | 'green',
 	 *   total: number,
 	 *   groups: Array<{ id: number, name: string, total_objects?: number, objects: any[] }>,
-	 *   highlight: import('$lib/utils/groupHighlight.svelte.js').GroupHighlight
+	 *   highlight: import('#lib/utils/groupHighlight.svelte.js').GroupHighlight
 	 * }}
 	 */
 	let { title, titleClass, color, total, groups, highlight } = $props();

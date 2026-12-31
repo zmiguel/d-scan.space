@@ -2,11 +2,11 @@
 	import { Textarea, Label, Button } from 'flowbite-svelte';
 	import { Toggle } from 'flowbite-svelte';
 	import { Spinner } from 'flowbite-svelte';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { enhance } from '$app/forms';
-	import MetaTags from '$lib/components/MetaTags.svelte';
-	import ScanSubmitError from '$lib/components/ScanSubmitError.svelte';
-	import { copyText, scanGroupUrl } from '$lib/utils/clipboard.js';
+	import MetaTags from '#lib/components/MetaTags.svelte';
+	import ScanSubmitError from '#lib/components/ScanSubmitError.svelte';
+	import { copyText, scanGroupUrl } from '#lib/utils/clipboard.js';
 
 	let isLoading = $state(false);
 	/** @type {{ message: string, failedLines?: any[], failedLineCount?: number } | null} */
@@ -41,7 +41,8 @@
 				return;
 			}
 
-			await update();
+			// Show an unexpected error here; by default this would navigate to /scan, the form's action.
+			await update({ navigate: false });
 			isLoading = false;
 		};
 	}
@@ -68,7 +69,7 @@
 	{/if}
 	<!-- Hidden, not unmounted, while processing so the pasted text survives a rejection. -->
 	<div class="container mx-auto px-0" class:hidden={isLoading}>
-		<form method="POST" action="/scan?/create" use:enhance={handleSubmit}>
+		<form method="POST" action="/scan?/create" {@attach enhance(handleSubmit)}>
 			<!-- The one heading of the page doubles as the paste prompt (kept short on purpose). -->
 			<h1 class="mb-2 text-sm font-medium text-gray-900 dark:text-white">
 				<Label for="textarea-id">

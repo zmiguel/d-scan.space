@@ -7,10 +7,10 @@ import {
 	getScanHighlights,
 	getScanActivity,
 	getScanStats
-} from '$lib/database/stats';
-import { getLastInstalledSDEVersion } from '$lib/database/sde';
-import { withSpan } from '$lib/server/tracer';
-import { fillDays, fillHours, shipMix } from '$lib/utils/statsTrends.js';
+} from '#lib/database/stats.js';
+import { getLastInstalledSDEVersion } from '#lib/database/sde.js';
+import { withSpan } from '#lib/server/tracer.js';
+import { fillDays, fillHours, shipMix } from '#lib/utils/statsTrends.js';
 
 /** The stats page is public and each load scans several tables; serve it from memory. */
 const STATS_TTL_MS = 60_000;

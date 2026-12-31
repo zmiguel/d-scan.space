@@ -53,7 +53,7 @@ Paste problems (empty, too large, unrecognized format with the first 10 offendin
 ## DB Schema (`src/lib/database/schema.js`)
 
 - `scans` + `scan_groups` exist once per environment in the `dev`, `preview` and `prod` Postgres schemas of every database. `schema.js` models all three (`defineScanTables`, exported as `devScans`, `prodScanGroups`, …) so drizzle-kit generates DDL for each; the app uses the `DB_ENV` ones via the `scans` / `scanGroups` exports
-- Auth.js tables live in the `auth` schema; characters/corporations/alliances and SDE tables in `public`
+- User and account tables live in the `auth` schema (its `session`, `verificationToken` and `authenticator` tables are left over from Auth.js and unused); characters/corporations/alliances and SDE tables in `public`
 - `drizzle.config.js` always includes `public`, `auth`, `dev`, `preview`, `prod` (independent of `DB_ENV`)
 - All timestamps are `timestamptz` (UTC instants); `created_by` → `auth.user` is `ON DELETE SET NULL`
 - `characters.name` is not unique (biomassed characters keep their name); `getCharactersByName` returns one live row per name
@@ -125,23 +125,24 @@ Jobs run through `utils/jobs.js`: croner `protect` skips a tick while the previo
 
 ## Auth (`src/auth.js`, `src/hooks.server.js`)
 
-- EVE SSO OAuth via Auth.js (`@auth/sveltekit`), JWT sessions, Drizzle adapter for users/accounts (`auth` schema)
-- Callback URL: `<ORIGIN>/auth/callback/eveonline`; `/auth/*` is served entirely by `authHandle` in the hook
-- Trusts `X-Forwarded-*` headers by default (`trustHost: true`)
-- `locals.auth()` is memoized per request (`memoizeAuthHandle`)
+- EVE SSO OAuth (authorization code flow) in `src/auth.js`; users/accounts in the `auth` schema
+- `POST /signin` sends the browser to EVE SSO, `GET /auth/callback/eveonline` (`completeSignIn`) signs it in, `POST /signout` clears the session. A sign-in that fails goes to `/auth/signin?error=…`, which shows the reason and the login button
+- The callback URL is `<ORIGIN>/auth/callback/eveonline`, built from `event.url` (adapter-node derives it from `ORIGIN`)
+- Sessions live in the encrypted cookie `authjs.session-token` (`__Secure-` prefix on HTTPS), 30 days, renewed on every read. `src/lib/server/sealed-cookie.js` keeps the Auth.js name and format, so sessions from before Auth.js was removed stay valid. The cookie `authjs.state` (15 min) ties a sign-in to the browser that started it
+- `authHandle` adds `locals.auth()`, which reads the session at most once per request
 - **Character ownership** (`src/lib/server/eve-ownership.js`): accounts are keyed by CharacterID, which survives character transfers. `auth.account.character_owner_hash` stores the EVE SSO CharacterOwnerHash.
-  - Sign-in (`callbacks.signIn`): a different hash means the character changed EVE account → it is unlinked from the previous user (their primary character moves to another linked one) and Auth.js links it to a fresh user / the user signing in. Rows without a hash adopt the current one.
-  - Every session read (`callbacks.jwt`): the session is dropped if its sign-in character is no longer linked to the session user or its owner hash changed.
+  - Sign-in (`signInCharacter`): a different hash means the character changed EVE account → it is unlinked from the previous user (their primary character moves to another linked one) and linked to a fresh user / the user signing in (`linkCharacter`). Rows without a hash adopt the current one.
+  - Every session read (`readSession`), also when a character is added: the session is dropped if its sign-in character is no longer linked to the session user or its owner hash changed.
   - Migration `0005` backfilled hashes from the previously stored access tokens (`owner` JWT claim).
-- OAuth tokens are **not** stored (adapter `linkAccount` strips them; scope is `publicData`, identity only)
-- Only `{ user: {id,name,image}, eve: {characterName, linkedCharacters} }` is sent to the browser (`src/lib/server/session.js`)
+- OAuth tokens are **not** stored (scope is `publicData`, identity only)
+- Only `{ user: {id,name,image}, eve: {characterName, linkedCharacters} }` is sent to the browser (`getUserSession`, `src/lib/database/accounts.js`)
 - `/switch-main` only redirects to same-origin paths (`src/lib/server/redirects.js`)
 - Baseline security headers set in `securityHeadersHandle`: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`
 
 ## Observability
 
 - Setup shared by app and worker: `src/lib/server/telemetry.js` (`startTelemetry`), started by `src/instrumentation.server.js` (app, SvelteKit instrumentation hook) and `workers/updater/src/instrumentation.js` (worker, `--import`). Prometheus `/metrics` always, on all interfaces unless `OTEL_EXPORTER_PROMETHEUS_HOST` is set; OTLP traces/metrics only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (base URL or `/v1/traces` form); NodeSDK gets every reader explicitly, so no implicit env pipelines and a single MeterProvider; each distinct export error logged at most once a minute; flush on shutdown bounded to 3 s
-- ESM patching: import-in-the-middle's in-thread loader (`module.registerHooks()`), restricted to the packages the instrumentations hook (names sent over its hook message channel; `startTelemetry().ready` resolves once the loader knows them, and both instrumentation entry points await it before application code loads). Unrestricted wrapping breaks live ESM bindings (e.g. SvelteKit's private env in the built app) — `tests/lib/server/telemetry.test.js` guards both sides (live binding intact, `pg` patched)
+- ESM patching: import-in-the-middle's in-thread loader (`module.registerHooks()`), restricted to the packages the instrumentations hook (names sent over its hook message channel; `startTelemetry().ready` resolves once the loader knows them, and both instrumentation entry points await it before application code loads). Unrestricted wrapping breaks live ESM bindings (e.g. SvelteKit's `manifest` in the built app) — `tests/lib/server/telemetry.test.js` guards both sides (live binding intact, `pg` patched)
 - Requests: `metricsHandle` wraps each request in a SERVER span `server.hooks.handle_request` (method, route, target, user agent, client address, status, duration) and records `http_request_duration_seconds`. It is a child of SvelteKit's INTERNAL `sveltekit.handle.root`; it is kept because trace views, span metrics and service graphs select requests by SERVER spans. `OTEL_METRICS_EXPORTER=prometheus` disables OTLP metrics for traces-only collectors; `startTelemetry` runs once per process (Vite dev reloads)
 - `withSpan` (`src/lib/server/tracer.js`, shared with the worker, so no `@sveltejs/kit` import): SvelteKit redirects and 4xx `HttpError`s end the span OK with a `redirect`/`client_error`/`warning` event; anything else (including `Error`s that merely carry a `status`) is recorded as an error and logged with `{ err }`
 - Metrics: `src/lib/server/metrics.js` — used in scan flows, exposed via Prometheus
@@ -153,4 +154,4 @@ Jobs run through `utils/jobs.js`: croner `protect` skips a tick while the previo
 - Health: `GET /healthz` (`src/routes/healthz/+server.js`) answers 200 when `SELECT 1` succeeds within 2 s, else 503 (`Cache-Control: no-store`, no error details)
 - Startup validation (`src/lib/server/env-check.js`, `NODE_ENV=production` only): app requires `DATABASE_URL`, `AUTH_SECRET`; worker `DATABASE_URL`; recommended variables are warned about
 - Images run as `node`, start `node` directly (signals reach it), and contain production dependencies only. Compose: Postgres 18 (`/var/lib/postgresql` volume, `pg_isready` healthcheck) → app (`/healthz`) → updater (heartbeat); Adminer behind the `debug` profile on 127.0.0.1
-- Dependencies: adapter-node bundles everything except `dependencies`; runtime packages that instrumentation patches (OTEL, `pg`, `import-in-the-middle`) and packages that must be single instances (`@sveltejs/kit`, `svelte`, Auth.js) are in `dependencies`, tooling in `devDependencies`
+- Dependencies: adapter-node bundles everything except `dependencies`; runtime packages that instrumentation patches (OTEL, `pg`, `import-in-the-middle`) and packages that must be single instances (`@sveltejs/kit`, `svelte`) are in `dependencies`, tooling in `devDependencies`

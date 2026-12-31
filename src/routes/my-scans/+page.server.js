@@ -1,6 +1,6 @@
-import { getUserScansPage } from '$lib/database/scans.js';
-import { parseScanListParams, toScanListData } from '$lib/server/scan-list.js';
-import { withSpan } from '$lib/server/tracer';
+import { getUserScansPage } from '#lib/database/scans.js';
+import { parseScanListParams, toScanListData } from '#lib/server/scan-list.js';
+import { withSpan } from '#lib/server/tracer.js';
 
 export async function load(event) {
 	return await withSpan(

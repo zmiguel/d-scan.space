@@ -1,6 +1,5 @@
-import { json } from '@sveltejs/kit';
-import { pool } from '$lib/database/client';
-import logger from '$lib/logger';
+import { pool } from '#lib/database/client.js';
+import logger from '#lib/logger.js';
 
 const DB_TIMEOUT_MS = 2000;
 const HEADERS = { 'Cache-Control': 'no-store' };
@@ -20,10 +19,10 @@ export async function GET() {
 			);
 		});
 		await Promise.race([pool.query('SELECT 1'), timeout]);
-		return json({ status: 'ok' }, { headers: HEADERS });
+		return Response.json({ status: 'ok' }, { headers: HEADERS });
 	} catch (err) {
 		logger.warn({ err }, 'Health check failed: database unavailable');
-		return json({ status: 'error' }, { status: 503, headers: HEADERS });
+		return Response.json({ status: 'error' }, { status: 503, headers: HEADERS });
 	} finally {
 		clearTimeout(timer);
 	}

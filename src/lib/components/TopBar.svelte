@@ -6,13 +6,13 @@
 		EditOutline,
 		LinkOutline
 	} from 'flowbite-svelte-icons';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import { formatUtcTimestamp } from '$lib/utils/time.js';
-	import { securityBadgeColor as badgeColorFor } from '$lib/utils/secStatus.js';
-	import { copyText, scanGroupUrl } from '$lib/utils/clipboard.js';
-	import CompareDialog from '$lib/components/compare/CompareDialog.svelte';
+	import { formatUtcTimestamp } from '#lib/utils/time.js';
+	import { securityBadgeColor as badgeColorFor } from '#lib/utils/secStatus.js';
+	import { copyText, scanGroupUrl } from '#lib/utils/clipboard.js';
+	import CompareDialog from '#lib/components/compare/CompareDialog.svelte';
 
 	/** @type {{ data: any, onLinkCopied?: (copied: boolean) => void }} */
 	let { data, onLinkCopied } = $props();
@@ -217,7 +217,7 @@
 					<form
 						method="POST"
 						action="?/setSystem"
-						use:enhance={handleSetSystemSubmit}
+						{@attach enhance(handleSetSystemSubmit)}
 						class="flex items-center gap-2"
 					>
 						<label for="manual-system" class="sr-only">System name</label>

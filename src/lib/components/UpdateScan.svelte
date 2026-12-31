@@ -1,10 +1,10 @@
 <script>
 	import { Textarea, Button } from 'flowbite-svelte';
-	import { browser } from '$app/environment';
+	import { browser } from '$app/env';
 	import { enhance } from '$app/forms';
 	import { onDestroy } from 'svelte';
-	import ScanSubmitError from '$lib/components/ScanSubmitError.svelte';
-	import { copyText, scanGroupUrl } from '$lib/utils/clipboard.js';
+	import ScanSubmitError from '#lib/components/ScanSubmitError.svelte';
+	import { copyText, scanGroupUrl } from '#lib/utils/clipboard.js';
 
 	let { data } = $props();
 
@@ -42,7 +42,8 @@
 				return;
 			}
 
-			await update();
+			// Show an unexpected error here; by default this would navigate to /scan, the form's action.
+			await update({ navigate: false });
 			isLoading = false;
 		};
 	}
@@ -92,7 +93,7 @@
 		id="update-scan-form"
 		method="POST"
 		action="/scan?/update"
-		use:enhance={handleSubmit}
+		{@attach enhance(handleSubmit)}
 		class:hidden={isLoading}
 	>
 		<!-- Hidden input for scan group -->

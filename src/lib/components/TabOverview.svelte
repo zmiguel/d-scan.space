@@ -1,6 +1,6 @@
 <script>
-	import OverviewLocal from '$lib/components/OverviewLocal.svelte';
-	import OverviewSpace from '$lib/components/OverviewSpace.svelte';
+	import OverviewLocal from '#lib/components/OverviewLocal.svelte';
+	import OverviewSpace from '#lib/components/OverviewSpace.svelte';
 
 	let { data } = $props();
 </script>

@@ -2,7 +2,7 @@
  * Scan type detection for pasted scan content.
  */
 
-import logger from '$lib/logger';
+import logger from '#lib/logger.js';
 import { isDistanceColumn } from './distance.js';
 
 const HIDDEN_CONTROL_PATTERN =

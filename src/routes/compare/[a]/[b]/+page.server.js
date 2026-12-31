@@ -1,6 +1,6 @@
-import { getScanByID, getScanTimeline } from '$lib/database/scans.js';
-import { withSpan } from '$lib/server/tracer.js';
-import { diffDirectional, diffLocal } from '$lib/utils/scanDiff.js';
+import { getScanByID, getScanTimeline } from '#lib/database/scans.js';
+import { withSpan } from '#lib/server/tracer.js';
+import { diffDirectional, diffLocal } from '#lib/utils/scanDiff.js';
 import { error } from '@sveltejs/kit';
 
 const describeScan = (scan) => ({

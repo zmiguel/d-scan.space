@@ -6,12 +6,12 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { initWasm, Resvg } from '@resvg/resvg-wasm';
 import { read } from '$app/server';
-import latin400 from '$lib/assets/fonts/inter-latin-400.ttf';
-import latin700 from '$lib/assets/fonts/inter-latin-700.ttf';
-import latinExt400 from '$lib/assets/fonts/inter-latin-ext-400.ttf';
-import latinExt700 from '$lib/assets/fonts/inter-latin-ext-700.ttf';
-import cyrillic400 from '$lib/assets/fonts/inter-cyrillic-400.ttf';
-import cyrillic700 from '$lib/assets/fonts/inter-cyrillic-700.ttf';
+import latin400 from '#lib/assets/fonts/inter-latin-400.ttf';
+import latin700 from '#lib/assets/fonts/inter-latin-700.ttf';
+import latinExt400 from '#lib/assets/fonts/inter-latin-ext-400.ttf';
+import latinExt700 from '#lib/assets/fonts/inter-latin-ext-700.ttf';
+import cyrillic400 from '#lib/assets/fonts/inter-cyrillic-400.ttf';
+import cyrillic700 from '#lib/assets/fonts/inter-cyrillic-700.ttf';
 import { OG_WIDTH } from './og-image.js';
 
 const FONT_ASSETS = [latin400, latin700, latinExt400, latinExt700, cyrillic400, cyrillic700];

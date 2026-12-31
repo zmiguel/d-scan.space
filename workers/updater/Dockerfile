@@ -6,7 +6,8 @@ WORKDIR /app
 COPY workers/updater/package*.json ./
 RUN npm ci --omit=dev
 
-# Worker source, shared library (incl. database schema) and drizzle migrations
+# Worker source, shared library (incl. database schema) and drizzle migrations. `#lib` imports
+# in src/lib resolve through `imports` in the worker's package.json, copied to /app above.
 COPY workers/updater/src ./workers/updater/src
 COPY workers/updater/package.json ./workers/updater/package.json
 COPY src/lib ./src/lib

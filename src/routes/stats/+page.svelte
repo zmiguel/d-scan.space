@@ -1,8 +1,8 @@
 <script>
-	import MetaTags from '$lib/components/MetaTags.svelte';
-	import BarChart from '$lib/components/stats/BarChart.svelte';
-	import { formatUtcTimestamp } from '$lib/utils/time.js';
-	import { securityBadgeColor } from '$lib/utils/secStatus.js';
+	import MetaTags from '#lib/components/MetaTags.svelte';
+	import BarChart from '#lib/components/stats/BarChart.svelte';
+	import { formatUtcTimestamp } from '#lib/utils/time.js';
+	import { securityBadgeColor } from '#lib/utils/secStatus.js';
 	import { Badge } from 'flowbite-svelte';
 
 	let { data } = $props();

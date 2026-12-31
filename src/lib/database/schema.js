@@ -270,7 +270,9 @@ export const invTypes = pgTable('inv_types', {
 	updated_at: timestamptz().defaultNow().notNull()
 });
 
-// AUTH.JS (DRIZZLE ADAPTER)
+// AUTH
+// The layout comes from the Auth.js Drizzle adapter, which the app used before src/auth.js.
+// Only `user` and `account` are used; the other tables stay empty.
 
 export const authUsers = authSchema.table(
 	'user',
@@ -297,8 +299,8 @@ export const authAccounts = authSchema.table(
 		type: text().notNull(),
 		provider: text().notNull(),
 		providerAccountId: text().notNull(),
-		// Token columns belong to the Auth.js adapter schema but are always NULL: tokens are
-		// stripped before linking (src/auth.js) and were cleared by migration 0005.
+		// Token columns: no longer written (src/auth.js). Migration 0005 cleared the tokens; rows
+		// that Auth.js linked still have expires_at and token_type.
 		refresh_token: text(),
 		access_token: text(),
 		expires_at: integer(),

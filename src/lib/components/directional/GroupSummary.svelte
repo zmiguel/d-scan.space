@@ -4,7 +4,7 @@
 	/**
 	 * Group total (name, on-/off-grid counts). Hover/focus highlights the group's items,
 	 * click / Enter / Space toggles a sticky selection (several groups can be selected).
-	 * @type {{ group: { id: number, name: string, on: number, off: number }, highlight: import('$lib/utils/groupHighlight.svelte.js').GroupHighlight }}
+	 * @type {{ group: { id: number, name: string, on: number, off: number }, highlight: import('#lib/utils/groupHighlight.svelte.js').GroupHighlight }}
 	 */
 	let { group, highlight } = $props();
 
