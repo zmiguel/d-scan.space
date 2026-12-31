@@ -3,7 +3,7 @@
 Notable changes to D-Scan Space. Work in progress is tracked in
 [`docs/review-fixes-plan.md`](docs/review-fixes-plan.md).
 
-## Unreleased
+## 1.3.5 – 2026-12-31
 
 ### Fixed
 
