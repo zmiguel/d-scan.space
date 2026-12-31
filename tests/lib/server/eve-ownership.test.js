@@ -103,8 +103,8 @@ describe('validateSessionOwner', () => {
 		await expect(validateSessionOwner({ sub: 'u1', characterId: 1001 })).resolves.toBe(true);
 	});
 
-	it('keeps the session when the database lookup fails', async () => {
+	it('does not vouch for the session when the database lookup fails', async () => {
 		mockGetEveAccount.mockRejectedValue(new Error('db down'));
-		await expect(validateSessionOwner(token)).resolves.toBe(true);
+		await expect(validateSessionOwner(token)).rejects.toThrow('db down');
 	});
 });

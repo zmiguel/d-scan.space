@@ -255,6 +255,21 @@ describe('sign-in', () => {
 		expect(eve.linkedCharacters.map(({ name }) => name)).toEqual(['Pilot One', 'Pilot Three']);
 	});
 
+	it('does not trust a session when its owner check fails', async () => {
+		const seller = createBrowser();
+		await seller.signIn(PILOT);
+		await seller.signIn(ALT);
+		await createBrowser().signIn({ ...ALT, CharacterOwnerHash: 'owner-b' });
+		const before = await accounts();
+		vi.spyOn(db, 'select').mockImplementationOnce(() => {
+			throw new Error('db down');
+		});
+		const response = await seller.signIn({ ...PILOT, CharacterID: 1003 });
+
+		expect(response.location).toBe('/auth/signin?error=failed&redirectTo=%2F');
+		expect(await accounts()).toEqual(before);
+	});
+
 	it('still links to a session from before character ids were stored', async () => {
 		const browser = createBrowser();
 		await browser.signIn(PILOT);

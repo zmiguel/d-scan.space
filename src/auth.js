@@ -58,14 +58,11 @@ async function readSession(event) {
 	if (!event.cookies.get(cookieName('session-token', event.url))) return null;
 
 	const token = readCookie(event, 'session-token');
-	if (!token?.sub || !(await validateSessionOwner(token))) {
-		clearCookie(event, 'session-token');
-		return null;
-	}
-
-	let session;
+	let session = null;
 	try {
-		session = await getUserSession(token.sub, token.characterId);
+		if (token?.sub && (await validateSessionOwner(token))) {
+			session = await getUserSession(token.sub, token.characterId);
+		}
 	} catch (err) {
 		// Keep the cookie: a database hiccup must not sign everyone out.
 		logger.error({ err }, 'Failed to load the session');

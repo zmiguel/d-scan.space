@@ -91,8 +91,7 @@ export function isSessionBindingValid(token, storedAccount) {
 }
 
 /**
- * Check for existing sessions.
- * Fails open on database errors so a DB hiccup does not sign everyone out.
+ * Check for existing sessions. Throws on database errors.
  * @param {{ sub?: string, characterId?: unknown, characterOwnerHash?: string }} token
  * @returns {Promise<boolean>} false when the session must be dropped
  */
@@ -102,15 +101,7 @@ export async function validateSessionOwner(token) {
 		return true;
 	}
 
-	let stored;
-	try {
-		stored = await getEveAccount(characterId);
-	} catch (err) {
-		logger.error({ err, characterId }, 'Session owner check failed; keeping session');
-		return true;
-	}
-
-	const valid = isSessionBindingValid(token, stored);
+	const valid = isSessionBindingValid(token, await getEveAccount(characterId));
 	if (!valid) {
 		logger.warn(
 			{ characterId, userId: token.sub },
