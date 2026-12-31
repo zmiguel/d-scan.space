@@ -109,12 +109,12 @@
 						<ol class="space-y-2">
 							{#each rows as row, i (i)}
 								<li class="flex items-center justify-between gap-2">
-									<span class="flex min-w-0 items-center gap-2 text-gray-700 dark:text-gray-300"
-										>{@render item(row)}</span
-									>
-									<span class="font-semibold text-gray-800 tabular-nums dark:text-gray-200"
-										>{(row.scans ?? row.pilots).toLocaleString()}</span
-									>
+									<span class="flex min-w-0 items-center gap-2 text-gray-700 dark:text-gray-300">
+										{@render item(row)}
+									</span>
+									<span class="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
+										{(row.scans ?? row.pilots).toLocaleString()}
+									</span>
 								</li>
 							{/each}
 						</ol>
@@ -122,18 +122,18 @@
 				</div>
 			{/snippet}
 			{#snippet systemItem(row)}
-				<Badge color={securityBadgeColor(row.security)} class="shrink-0"
-					>{row.security?.toFixed(2) ?? '?'}</Badge
-				>
+				<Badge color={securityBadgeColor(row.security)} class="shrink-0">
+					{row.security?.toFixed(2) ?? '?'}
+				</Badge>
 				<span class="truncate" title="{row.name} · {row.region}">{row.name}</span>
 			{/snippet}
 			{#snippet nameItem(row)}
 				<span class="truncate">{row.name}</span>
 			{/snippet}
 			{#snippet allianceItem(row)}
-				<span class="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400"
-					>&lt;{row.ticker}&gt;</span
-				>
+				<span class="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">
+					&lt;{row.ticker}&gt;
+				</span>
 				<span class="truncate" title={row.name}>{row.name}</span>
 			{/snippet}
 			{@render topList(
@@ -169,13 +169,13 @@
 							.sort((a, b) => b.total - a.total)
 							.slice(0, 5) as shipClass (shipClass.key)}
 							<li class="flex items-center justify-between gap-2">
-								<span class="flex items-center gap-2 text-gray-700 dark:text-gray-300"
-									><span class={['h-2.5 w-2.5 rounded-sm', shipClass.color]} aria-hidden="true"
-									></span>{shipClass.label}</span
-								>
-								<span class="font-semibold text-gray-800 tabular-nums dark:text-gray-200"
-									>{Math.round(shipClass.share * 100)}%</span
-								>
+								<span class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+									<span class={['h-2.5 w-2.5 rounded-sm', shipClass.color]} aria-hidden="true"
+									></span>{shipClass.label}
+								</span>
+								<span class="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
+									{Math.round(shipClass.share * 100)}%
+								</span>
 							</li>
 						{/each}
 					</ol>
@@ -197,50 +197,50 @@
 			<div class="space-y-3">
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Total Scans:</span>
-					<span class="font-semibold text-gray-800 dark:text-gray-200"
-						>{scanStats.totalScans.toLocaleString()}</span
-					>
+					<span class="font-semibold text-gray-800 dark:text-gray-200">
+						{scanStats.totalScans.toLocaleString()}
+					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Total Groups:</span>
-					<span class="font-semibold text-gray-800 dark:text-gray-200"
-						>{scanStats.totalScanGroups.toLocaleString()}</span
-					>
+					<span class="font-semibold text-gray-800 dark:text-gray-200">
+						{scanStats.totalScanGroups.toLocaleString()}
+					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Public Scans:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{scanStats.publicScans.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(scanStats.publicScans, scanStats.totalScans)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(scanStats.publicScans, scanStats.totalScans)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Public Groups:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{scanStats.publicScanGroups.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(scanStats.publicScanGroups, scanStats.totalScanGroups)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(scanStats.publicScanGroups, scanStats.totalScanGroups)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Local Scans:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{scanStats.localScans.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(scanStats.localScans, scanStats.totalScans)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(scanStats.localScans, scanStats.totalScans)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Directional Scans:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{scanStats.directionalScans.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(scanStats.directionalScans, scanStats.totalScans)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(scanStats.directionalScans, scanStats.totalScans)}%)
+						</span>
 					</span>
 				</div>
 			</div>
@@ -254,92 +254,89 @@
 			<div class="space-y-3">
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Total:</span>
-					<span class="font-semibold text-gray-800 dark:text-gray-200"
-						>{characterStats.totalCharacters.toLocaleString()}</span
-					>
+					<span class="font-semibold text-gray-800 dark:text-gray-200">
+						{characterStats.totalCharacters.toLocaleString()}
+					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last 24h:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersLastSeen24h.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								characterStats.charactersLastSeen24h,
 								characterStats.totalCharacters
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Week:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersLastSeenWeek.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								characterStats.charactersLastSeenWeek,
 								characterStats.totalCharacters
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Month:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersLastSeenMonth.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								characterStats.charactersLastSeenMonth,
 								characterStats.totalCharacters
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Year:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersLastSeenYear.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								characterStats.charactersLastSeenYear,
 								characterStats.totalCharacters
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Updated:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersUpdated24h.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								characterStats.charactersUpdated24h,
 								characterStats.totalCharacters
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">No Alliance:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersWithoutAlliance.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								characterStats.charactersWithoutAlliance,
 								characterStats.totalCharacters
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Deleted:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{characterStats.charactersDeleted.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
-								characterStats.charactersDeleted,
-								characterStats.totalCharacters
-							)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(characterStats.charactersDeleted, characterStats.totalCharacters)}%)
+						</span>
 					</span>
 				</div>
 			</div>
@@ -353,92 +350,92 @@
 			<div class="space-y-3">
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Total:</span>
-					<span class="font-semibold text-gray-800 dark:text-gray-200"
-						>{corporationStats.totalCorporations.toLocaleString()}</span
-					>
+					<span class="font-semibold text-gray-800 dark:text-gray-200">
+						{corporationStats.totalCorporations.toLocaleString()}
+					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last 24h:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.corporationsLastSeen24h.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.corporationsLastSeen24h,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Week:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.corporationsLastSeenWeek.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.corporationsLastSeenWeek,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Month:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.corporationsLastSeenMonth.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.corporationsLastSeenMonth,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Year:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.corporationsLastSeenYear.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.corporationsLastSeenYear,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Updated:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.corporationsUpdated24h.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.corporationsUpdated24h,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">No Alliance:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.corporationsWithoutAlliance.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.corporationsWithoutAlliance,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">NPC Corps:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{corporationStats.npcCorporations.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(
 								corporationStats.npcCorporations,
 								corporationStats.totalCorporations
-							)}%)</span
-						>
+							)}%)
+						</span>
 					</span>
 				</div>
 			</div>
@@ -452,68 +449,53 @@
 			<div class="space-y-3">
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Total:</span>
-					<span class="font-semibold text-gray-800 dark:text-gray-200"
-						>{allianceStats.totalAlliances.toLocaleString()}</span
-					>
+					<span class="font-semibold text-gray-800 dark:text-gray-200">
+						{allianceStats.totalAlliances.toLocaleString()}
+					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last 24h:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{allianceStats.alliancesLastSeen24h.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
-								allianceStats.alliancesLastSeen24h,
-								allianceStats.totalAlliances
-							)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(allianceStats.alliancesLastSeen24h, allianceStats.totalAlliances)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Week:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{allianceStats.alliancesLastSeenWeek.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
-								allianceStats.alliancesLastSeenWeek,
-								allianceStats.totalAlliances
-							)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(allianceStats.alliancesLastSeenWeek, allianceStats.totalAlliances)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Month:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{allianceStats.alliancesLastSeenMonth.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
-								allianceStats.alliancesLastSeenMonth,
-								allianceStats.totalAlliances
-							)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(allianceStats.alliancesLastSeenMonth, allianceStats.totalAlliances)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Seen Last Year:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{allianceStats.alliancesLastSeenYear.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
-								allianceStats.alliancesLastSeenYear,
-								allianceStats.totalAlliances
-							)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(allianceStats.alliancesLastSeenYear, allianceStats.totalAlliances)}%)
+						</span>
 					</span>
 				</div>
 				<div class="flex justify-between">
 					<span class="text-gray-600 dark:text-gray-400">Updated:</span>
 					<span class="font-semibold text-gray-800 dark:text-gray-200">
 						{allianceStats.alliancesUpdated24h.toLocaleString()}
-						<span class="text-sm text-gray-500 dark:text-gray-400"
-							>({getPercentage(
-								allianceStats.alliancesUpdated24h,
-								allianceStats.totalAlliances
-							)}%)</span
-						>
+						<span class="text-sm text-gray-500 dark:text-gray-400">
+							({getPercentage(allianceStats.alliancesUpdated24h, allianceStats.totalAlliances)}%)
+						</span>
 					</span>
 				</div>
 			</div>

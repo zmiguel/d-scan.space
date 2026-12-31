@@ -131,9 +131,9 @@
 						/>
 						<div class="min-w-0 flex-1 font-medium dark:text-white">
 							<div class="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
-								<span class="shrink-0 whitespace-nowrap text-primary-700 dark:text-primary-400"
-									>{'<' + corp.ticker + '>'}</span
-								>
+								<span class="shrink-0 whitespace-nowrap text-primary-700 dark:text-primary-400">
+									{'<' + corp.ticker + '>'}
+								</span>
 								<span class="inline-block max-w-[12rem] truncate align-middle sm:max-w-[16rem]">
 									{corp.name}
 								</span>
@@ -220,9 +220,9 @@
 								{#if pilot.alliance_ticker}
 									<span class="text-pink-600 dark:text-pink-400">[{pilot.alliance_ticker}]</span>
 								{/if}
-								<span class="text-primary-700 dark:text-primary-400"
-									>{'<' + pilot.corporation_ticker + '>'}</span
-								>
+								<span class="text-primary-700 dark:text-primary-400">
+									{'<' + pilot.corporation_ticker + '>'}
+								</span>
 							</div>
 						</div>
 					</div>

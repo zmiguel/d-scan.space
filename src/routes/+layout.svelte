@@ -85,8 +85,9 @@
 			</svg>
 			<span
 				class="self-center text-xl font-semibold whitespace-nowrap text-gray-900 dark:text-white"
-				>D-Scan Space!</span
 			>
+				D-Scan Space!
+			</span>
 			<Badge class="ms-2 hidden sm:inline-flex" color="primary" size="sm">Beta</Badge>
 		</NavBrand>
 		<NavHamburger />
@@ -132,9 +133,9 @@
 							<DropdownItem href="/my-scans">My Scans</DropdownItem>
 						</DropdownGroup>
 						<DropdownGroup>
-							<DropdownItem onclick={submitAddCharacter} class="cursor-pointer"
-								>Add Character</DropdownItem
-							>
+							<DropdownItem onclick={submitAddCharacter} class="cursor-pointer">
+								Add Character
+							</DropdownItem>
 							{#if data?.session?.eve?.linkedCharacters?.some((character) => !character.isPrimary)}
 								<li>
 									<button
@@ -148,8 +149,10 @@
 										<span
 											aria-hidden="true"
 											class:rotate-90={changeMainOpen}
-											class="inline-block transition-transform">›</span
+											class="inline-block transition-transform"
 										>
+											›
+										</span>
 									</button>
 									{#if changeMainOpen}
 										<ul id="change-main-list">
@@ -182,8 +185,9 @@
 							<DropdownItem
 								onclick={submitLogout}
 								class="cursor-pointer text-red-500 hover:text-red-700 dark:hover:text-red-400"
-								>Logout</DropdownItem
 							>
+								Logout
+							</DropdownItem>
 						</DropdownGroup>
 					</Dropdown>
 				</li>
@@ -255,16 +259,18 @@
 					href="/ccp"
 					aria-label="Fenris Creations Copyright Notice"
 					title="Fenris Creations (formerly CCP Games) Copyright Notice"
-					><s class="decoration-2">CCP</s> FC Copyright Notice</FooterLink
 				>
+					<s class="decoration-2">CCP</s> FC Copyright Notice
+				</FooterLink>
 				<FooterLink href="/contact">Contact</FooterLink>
 				<FooterLink
 					class="text-blue-500 hover:underline dark:text-blue-400"
 					href="https://store.eveonline.com/"
 					target="_blank"
-					>Use code <span class="font-bold text-red-500 italic dark:text-red-400">OXED</span> on the EVE
-					Online Store</FooterLink
 				>
+					Use code <span class="font-bold text-red-500 italic dark:text-red-400">OXED</span> on the EVE
+					Online Store
+				</FooterLink>
 			</FooterLinkGroup>
 			<FooterBrand
 				imgClass="me-4 w-auto h-16"

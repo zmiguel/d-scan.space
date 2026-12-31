@@ -274,17 +274,18 @@
 												<Badge
 													color={badgeColorFor(Number(suggestion.secStatus))}
 													class="shrink-0 px-1.5 py-0 text-[10px]"
-													>{Number.isFinite(Number(suggestion.secStatus))
+												>
+													{Number.isFinite(Number(suggestion.secStatus))
 														? Number(suggestion.secStatus).toFixed(2)
-														: '?'}</Badge
-												>
-												<span class="font-medium text-gray-900 dark:text-white"
-													>{suggestion.name}</span
-												>
+														: '?'}
+												</Badge>
+												<span class="font-medium text-gray-900 dark:text-white">
+													{suggestion.name}
+												</span>
 											</span>
-											<span class="truncate text-gray-500 dark:text-gray-400"
-												>{suggestion.constellation} · {suggestion.region}</span
-											>
+											<span class="truncate text-gray-500 dark:text-gray-400">
+												{suggestion.constellation} · {suggestion.region}
+											</span>
 										</li>
 									{/each}
 								</ul>

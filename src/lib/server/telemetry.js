@@ -7,7 +7,7 @@
  * - OTLP export (traces + metrics) only when an endpoint is configured. Both the base form
  *   (`http://collector:4318`, as in the OTel spec) and a signal URL
  *   (`http://collector:4318/v1/traces`, this project's historical form) are accepted.
- * - The NodeSDK gets every reader/processor explicitly, so it does not add its own
+ * - The NodeSDK gets every reader/exporter explicitly, so it does not add its own
  *   env-driven OTLP metric and log pipelines (which posted to `<endpoint>/v1/metrics`
  *   next to ours, or `/v1/traces/v1/metrics`) or register a second MeterProvider.
  */
@@ -18,7 +18,6 @@ import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-node';
 import {
 	AggregationType,
 	PeriodicExportingMetricReader,
@@ -181,9 +180,18 @@ export function startTelemetry({
 	const headers = otlpAuthorization ? { Authorization: otlpAuthorization } : {};
 
 	const metricReaders = [
-		new PrometheusExporter({ port: prometheusPort, endpoint: '/metrics' }, () => {
-			logger.info(`Prometheus metrics available at http://localhost:${prometheusPort}/metrics`);
-		})
+		new PrometheusExporter(
+			{
+				// The exporter's default is localhost, which Prometheus cannot reach from outside
+				// the container.
+				host: process.env.OTEL_EXPORTER_PROMETHEUS_HOST || '0.0.0.0',
+				port: prometheusPort,
+				endpoint: '/metrics'
+			},
+			() => {
+				logger.info(`Prometheus metrics available at http://localhost:${prometheusPort}/metrics`);
+			}
+		)
 	];
 	if (metricsUrl) {
 		metricReaders.push(
@@ -200,10 +208,11 @@ export function startTelemetry({
 			[ATTR_SERVICE_VERSION]: serviceVersion,
 			'deployment.environment': environment
 		}),
-		// Batch size/delay/timeouts: SDK defaults, tunable with the standard OTEL_BSP_* vars.
-		spanProcessors: tracesUrl
-			? [new BatchSpanProcessor(new OTLPTraceExporter({ url: tracesUrl, headers }))]
-			: [],
+		// The SDK batches the exporter's spans, tunable with the standard OTEL_BSP_* vars. A
+		// BatchSpanProcessor created here would ignore those.
+		...(tracesUrl
+			? { traceExporter: new OTLPTraceExporter({ url: tracesUrl, headers }) }
+			: { spanProcessors: [] }),
 		metricReaders,
 		views: METRIC_VIEWS,
 		logRecordProcessors: [],

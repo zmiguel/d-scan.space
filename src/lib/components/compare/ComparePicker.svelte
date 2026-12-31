@@ -72,9 +72,9 @@
 	{#if choices.length > 0}
 		<datalist id="{uid}-choices">
 			{#each choices as choice (choice.id)}
-				<option value={choice.id}
-					>{formatUtcTimestamp(choice.created_at)} · group {choice.group_id}</option
-				>
+				<option value={choice.id}>
+					{formatUtcTimestamp(choice.created_at)} · group {choice.group_id}
+				</option>
 			{/each}
 		</datalist>
 	{/if}

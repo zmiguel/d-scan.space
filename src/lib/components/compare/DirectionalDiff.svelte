@@ -132,8 +132,10 @@
 						<span class="flex min-w-0 items-center gap-2 font-medium text-gray-900 dark:text-white">
 							<span
 								class="inline-block w-3 text-gray-400 transition-transform group-open:rotate-90"
-								aria-hidden="true">›</span
+								aria-hidden="true"
 							>
+								›
+							</span>
 							<TruncatedText>{group.name}</TruncatedText>
 							<StatusBadge row={group} />
 						</span>

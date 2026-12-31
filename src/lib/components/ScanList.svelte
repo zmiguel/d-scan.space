@@ -64,9 +64,9 @@
 		role="search"
 	>
 		<div class="flex-1">
-			<label for="scan-list-q" class="mb-1 block text-sm font-medium text-gray-900 dark:text-white"
-				>System name</label
-			>
+			<label for="scan-list-q" class="mb-1 block text-sm font-medium text-gray-900 dark:text-white">
+				System name
+			</label>
 			<input
 				id="scan-list-q"
 				type="search"
@@ -80,8 +80,10 @@
 		<div class="sm:w-48">
 			<label
 				for="scan-list-type"
-				class="mb-1 block text-sm font-medium text-gray-900 dark:text-white">Type</label
+				class="mb-1 block text-sm font-medium text-gray-900 dark:text-white"
 			>
+				Type
+			</label>
 			<select id="scan-list-type" name="type" class={fieldClass}>
 				<option value="" selected={type === ''}>All</option>
 				<option value="local" selected={type === 'local'}>Local</option>
@@ -181,17 +183,17 @@
 		</p>
 		<div class="flex items-center gap-2">
 			{#if page > 1}
-				<a href={resolve(`${basePath}${listQuery(page - 1)}`)} rel="prev" class={pagerLinkClass}
-					>Previous</a
-				>
+				<a href={resolve(`${basePath}${listQuery(page - 1)}`)} rel="prev" class={pagerLinkClass}>
+					Previous
+				</a>
 			{:else}
 				<span aria-disabled="true" class={pagerDisabledClass}>Previous</span>
 			{/if}
 			<span class="text-sm text-gray-700 dark:text-gray-300">Page {page} of {pageCount}</span>
 			{#if page < pageCount}
-				<a href={resolve(`${basePath}${listQuery(page + 1)}`)} rel="next" class={pagerLinkClass}
-					>Next</a
-				>
+				<a href={resolve(`${basePath}${listQuery(page + 1)}`)} rel="next" class={pagerLinkClass}>
+					Next
+				</a>
 			{:else}
 				<span aria-disabled="true" class={pagerDisabledClass}>Next</span>
 			{/if}

@@ -24,7 +24,6 @@ export default defineConfig({
 			'@opentelemetry/exporter-trace-otlp-proto',
 			'@opentelemetry/resources',
 			'@opentelemetry/sdk-node',
-			'@opentelemetry/sdk-trace-node',
 			'@opentelemetry/semantic-conventions',
 			'shimmer'
 		],
@@ -37,7 +36,6 @@ export default defineConfig({
 			'@opentelemetry/exporter-trace-otlp-proto',
 			'@opentelemetry/resources',
 			'@opentelemetry/sdk-node',
-			'@opentelemetry/sdk-trace-node',
 			'@opentelemetry/semantic-conventions',
 			'shimmer'
 		]
@@ -50,7 +48,6 @@ export default defineConfig({
 				'@opentelemetry/exporter-trace-otlp-proto',
 				'@opentelemetry/resources',
 				'@opentelemetry/sdk-node',
-				'@opentelemetry/sdk-trace-node',
 				'@opentelemetry/semantic-conventions',
 				'shimmer'
 			]

@@ -115,7 +115,9 @@
 			data-rybbit-event="scan_submit"
 			data-rybbit-prop-form="update"
 			data-rybbit-prop-scan={data.params.scan}
-			data-rybbit-prop-group={data.params.group}>Update</Button
+			data-rybbit-prop-group={data.params.group}
 		>
+			Update
+		</Button>
 	</form>
 </div>
