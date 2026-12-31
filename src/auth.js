@@ -158,12 +158,15 @@ async function signInCharacter(event, pending) {
 
 	try {
 		const profile = await fetchProfile(code, origin);
-		if (!(await enforceOwnerOnSignIn(profile))) return 'denied';
-
-		// Not locals.auth(): it returns null on a database error and for a session whose
-		// character was transferred. The new character would then get a user of its own.
+		// Before the ownership check: that can unlink the character this session depends on.
 		const token = readCookie(event, 'session-token');
-		const session = token?.sub && (await getUserSession(token.sub, token.characterId));
+		const session = await event.locals.auth();
+		if (token && !session) {
+			// Going on would give the character a new user instead of the one of this session.
+			// readSession keeps the cookie only when the database failed.
+			return event.cookies.get(cookieName('session-token', event.url)) ? 'failed' : 'ended';
+		}
+		if (!(await enforceOwnerOnSignIn(profile))) return 'denied';
 
 		const userId = await linkCharacter(profile, session?.user.id);
 		if (!userId) return 'linked';

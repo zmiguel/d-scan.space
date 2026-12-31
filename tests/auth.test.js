@@ -236,15 +236,33 @@ describe('sign-in', () => {
 		expect(seller.jar.has(SESSION)).toBe(false);
 	});
 
-	it('links to the same user after the character of the session was transferred', async () => {
+	it('refuses to add a character to a session that has ended', async () => {
 		const seller = createBrowser();
 		await seller.signIn(PILOT);
 		await seller.signIn(ALT);
 		await createBrowser().signIn({ ...ALT, CharacterOwnerHash: 'owner-b' });
-		await seller.signIn({ ...PILOT, CharacterID: 1003, CharacterName: 'Pilot Three' });
+		const before = await accounts();
+		const third = { ...PILOT, CharacterID: 1003, CharacterName: 'Pilot Three' };
+		const response = await seller.signIn(third);
 
+		expect(response.location).toBe('/auth/signin?error=ended&redirectTo=%2F');
+		expect(await accounts()).toEqual(before);
+		expect(await seller.session()).toBeNull();
+
+		await seller.signIn(PILOT);
+		await seller.signIn(third);
 		const { eve } = await seller.session();
 		expect(eve.linkedCharacters.map(({ name }) => name)).toEqual(['Pilot One', 'Pilot Three']);
+	});
+
+	it('still links to a session from before character ids were stored', async () => {
+		const browser = createBrowser();
+		await browser.signIn(PILOT);
+		const [{ id: sub }] = await users();
+		browser.jar.set(SESSION, seal(SESSION, { sub }, 60));
+		await browser.signIn(ALT);
+
+		expect((await browser.session()).eve.linkedCharacters).toHaveLength(2);
 	});
 
 	it('keeps the user when their only character comes back with a new owner', async () => {

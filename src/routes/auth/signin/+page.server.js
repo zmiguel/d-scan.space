@@ -6,6 +6,8 @@ const ERROR_MESSAGES = {
 	linked:
 		'This character is already linked to another D-Scan Space account. Log out first to sign in with it.',
 	denied: 'EVE Online did not confirm who owns this character, so you were not signed in.',
+	ended:
+		'Your session has ended. Log in with a character that is already linked to your account, then add the new one.',
 	failed: 'The EVE Online sign-in was cancelled, expired or failed. Please try again.'
 };
 

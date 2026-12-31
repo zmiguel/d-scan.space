@@ -10,6 +10,8 @@ Notable changes to D-Scan Space. Work in progress is tracked in
 - `/switch-main` could redirect to another site for a crafted return path (`/.//host`).
 - A database error while adding a character could put that character on a new, separate
   account. The sign-in now fails instead, and a retry works.
+- A session that had ended because its character moved to another EVE account could still
+  add a character from an old tab, and was valid again after that.
 
 ### Changed
 

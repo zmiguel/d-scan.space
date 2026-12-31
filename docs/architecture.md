@@ -132,7 +132,7 @@ Jobs run through `utils/jobs.js`: croner `protect` skips a tick while the previo
 - `authHandle` adds `locals.auth()`, which reads the session at most once per request
 - **Character ownership** (`src/lib/server/eve-ownership.js`): accounts are keyed by CharacterID, which survives character transfers. `auth.account.character_owner_hash` stores the EVE SSO CharacterOwnerHash.
   - Sign-in (`signInCharacter`): a different hash means the character changed EVE account → it is unlinked from the previous user (their primary character moves to another linked one) and linked to a fresh user / the user signing in (`linkCharacter`). Rows without a hash adopt the current one.
-  - Every session read (`readSession`): the session is dropped if its sign-in character is no longer linked to the session user or its owner hash changed.
+  - Every session read (`readSession`), also when a character is added: the session is dropped if its sign-in character is no longer linked to the session user or its owner hash changed.
   - Migration `0005` backfilled hashes from the previously stored access tokens (`owner` JWT claim).
 - OAuth tokens are **not** stored (scope is `publicData`, identity only)
 - Only `{ user: {id,name,image}, eve: {characterName, linkedCharacters} }` is sent to the browser (`getUserSession`, `src/lib/database/accounts.js`)
