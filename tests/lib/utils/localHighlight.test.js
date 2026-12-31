@@ -11,52 +11,42 @@ const corps = [
 	{ ticker: 'C2', alliance_ticker: 'ALLY' },
 	{ ticker: 'SOLO', alliance_ticker: null }
 ];
-const pilots = [
-	{ id: 1, corporation_ticker: 'C1', alliance_ticker: 'ALLY' },
-	{ id: 2, corporation_ticker: 'C1', alliance_ticker: 'ALLY' },
-	{ id: 3, corporation_ticker: 'C2', alliance_ticker: 'ALLY' },
-	{ id: 4, corporation_ticker: 'SOLO', alliance_ticker: null }
-];
 
-/** The highlights as plain objects, to compare with toEqual. */
+/** The highlighted tickers as plain objects, to compare with toEqual. */
 const shown = ({ highlights }) =>
 	Object.fromEntries(
-		Object.entries(highlights).map(([key, map]) => [key, Object.fromEntries(map)])
+		Object.entries(highlights).map(([key, map]) => [
+			key,
+			Object.fromEntries([...map].filter(([, colour]) => colour !== null))
+		])
 	);
-const nothing = { alliances: {}, corps: {}, pilots: {} };
-const c1Context = {
-	alliances: { ALLY: 'C1' },
-	corps: { C1: 'C1' },
-	pilots: { 1: 'C1', 2: 'C1' }
-};
+const nothing = { alliances: {}, corps: {} };
+const c1Context = { alliances: { ALLY: 'C1' }, corps: { C1: 'C1' } };
 
 describe('LocalHighlight', () => {
 	let highlight;
 	beforeEach(() => {
-		highlight = new LocalHighlight(
-			() => corps,
-			() => pilots
-		);
+		highlight = new LocalHighlight(() => corps);
 	});
 
 	it.each([
 		[
-			'an alliance: its corporations and their pilots',
+			'an alliance: its corporations',
 			allianceFocus('ALLY'),
-			{
-				alliances: { ALLY: 'ALLY' },
-				corps: { C1: 'ALLY', C2: 'ALLY' },
-				pilots: { 1: 'ALLY', 2: 'ALLY', 3: 'ALLY' }
-			}
+			{ alliances: { ALLY: 'ALLY' }, corps: { C1: 'ALLY', C2: 'ALLY' } }
 		],
 		[
 			'the row of pilots without an alliance',
 			allianceFocus(null),
-			{ alliances: { none: 'none' }, corps: { SOLO: 'none' }, pilots: { 4: 'none' } }
+			{ alliances: { none: 'none' }, corps: { SOLO: 'none' } }
 		],
-		['a corporation: its alliance and pilots', corpFocus('C1'), c1Context],
-		['a pilot: the context of their corporation', pilotFocus(2), c1Context],
-		['an unknown pilot: nothing', pilotFocus(99), nothing]
+		['a corporation: its alliance', corpFocus('C1'), c1Context],
+		[
+			'a pilot: the context of their corporation',
+			pilotFocus({ id: 2, corporation_ticker: 'C1' }),
+			c1Context
+		],
+		['an unknown corporation: nothing', corpFocus('GONE'), nothing]
 	])('highlights %s', (_label, focus, expected) => {
 		highlight.hover(focus);
 		expect(shown(highlight)).toEqual(expected);
@@ -84,8 +74,7 @@ describe('LocalHighlight', () => {
 
 		expect(shown(highlight)).toEqual({
 			alliances: { ALLY: 'C1' },
-			corps: { C1: 'C1', C2: 'ALLY' },
-			pilots: { 1: 'C1', 2: 'C1', 3: 'ALLY' }
+			corps: { C1: 'C1', C2: 'ALLY' }
 		});
 	});
 

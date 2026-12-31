@@ -50,6 +50,12 @@
 	background-color: var(--ticker-hover-dark) !important;
 }
 
+/* A chunk of 3rem rows; the size stands in until the chunk is first rendered. */
+.row-chunk {
+	content-visibility: auto;
+	contain-intrinsic-block-size: auto calc(var(--rows) * 3rem);
+}
+
 /****************************************
 **           Custom user styles        **
 ****************************************/

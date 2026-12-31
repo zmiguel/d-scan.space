@@ -78,6 +78,13 @@
       "when": 1790862149966,
       "tag": "0010_refresh_attempted_at",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798731420926,
+      "tag": "0011_scan_timeline_counters",
+      "breakpoints": true
     }
   ]
 }

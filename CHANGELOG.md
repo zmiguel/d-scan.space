@@ -3,6 +3,23 @@
 Notable changes to D-Scan Space. Work in progress is tracked in
 [`docs/review-fixes-plan.md`](docs/review-fixes-plan.md).
 
+## 1.3.4 – 2026-12-31
+
+### Changed
+
+- Local tab: large scans open, scroll and highlight much faster. With 3,000 pilots, opening
+  the tab takes about 0.3 s instead of 2 s and hovering a row about 10 ms instead of 120 ms.
+  Row colours now change at once instead of fading in.
+- Logos, portraits and type icons on the scan page load when they come into view. Opening
+  the Local tab used to request the portrait of every pilot at once.
+- The scan page loads faster for groups with many scans: the timeline reads its counters
+  from their own columns instead of parsing every scan of the group.
+- Session replays show the lists of the Local tab as empty boxes. Recording them took more
+  time than drawing them, and uploaded about 25 MB for a short visit to a large scan.
+- Migration `0011_scan_timeline_counters`: adds the generated columns `total_pilots`,
+  `on_grid_objects` and `off_grid_objects` to `scans`. It rewrites the table once and locks
+  it meanwhile.
+
 ## 1.3.3 (updater 1.1.1) – 2026-12-31
 
 ### Fixed

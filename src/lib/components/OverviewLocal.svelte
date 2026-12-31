@@ -35,6 +35,7 @@
 				{#snippet leading()}
 					{#if alliance.ticker}
 						<Avatar
+							loading="lazy"
 							cornerStyle="rounded"
 							src="https://images.evetech.net/alliances/{alliance.id}/logo?size=32"
 							size="sm"
@@ -73,6 +74,7 @@
 					<LocalDisclosure>
 						{#snippet leading()}
 							<Avatar
+								loading="lazy"
 								cornerStyle="rounded"
 								src="https://images.evetech.net/corporations/{corp.id}/logo?size=32"
 								size="sm"
@@ -104,6 +106,7 @@
 							>
 								<div class="mt-1 flex items-center space-x-4 rtl:space-x-reverse">
 									<Avatar
+										loading="lazy"
 										cornerStyle="rounded"
 										src="https://images.evetech.net/characters/{pilot.id}/portrait?size=32"
 										size="sm"

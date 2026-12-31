@@ -1,5 +1,4 @@
 <script>
-	import { Avatar } from 'flowbite-svelte';
 	import { untrack } from 'svelte';
 	import { secStatusColor } from '$lib/utils/secStatus';
 	import { asset } from '$app/paths';
@@ -13,26 +12,32 @@
 
 	let { data, corps = [], pilots = [] } = $props();
 
-	const highlight = new LocalHighlight(
-		() => corps,
-		() => pilots
-	);
+	const highlight = new LocalHighlight(() => corps);
 
 	// The page component is reused when navigating between scans: start each scan with
-	// nothing selected.
-	$effect(() => {
+	// nothing selected. `pre`: the rows have to find their ticker in the highlights.
+	$effect.pre(() => {
 		data?.params?.scan;
 		untrack(() => highlight.reset());
 	});
 
-	/** Attributes shared by the rows of all three columns. */
-	const rowProps = (focus, ticker, highlightTicker) => ({
+	const CHUNK_SIZE = 50;
+	const chunk = (rows) =>
+		Array.from({ length: Math.ceil(rows.length / CHUNK_SIZE) }, (_, i) =>
+			rows.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE)
+		);
+
+	/**
+	 * Attributes shared by the rows of all three columns. `highlightTicker` and `selected`
+	 * have to come from an `{@const}`, so that a row updates only when its own value changes.
+	 */
+	const rowProps = (focus, ticker, highlightTicker, selected) => ({
 		class: [
-			'ticker-hover flex items-center justify-between gap-2 rounded transition-colors',
+			'ticker-hover flex items-center justify-between gap-2 rounded',
 			highlightTicker && 'ticker-highlight'
 		],
 		style: tickerRowStyle(ticker, highlightTicker),
-		'aria-pressed': highlight.isSelected(focus),
+		'aria-pressed': selected,
 		role: 'button',
 		tabindex: 0,
 		onclick: () => highlight.toggle(focus),
@@ -46,22 +51,58 @@
 	});
 </script>
 
-<div class="relative grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-2">
+<!-- Plain elements instead of components: there is one per row, and scans have thousands. -->
+{#snippet logo(kind, id, image)}
+	<img
+		loading="lazy"
+		alt=""
+		src="https://images.evetech.net/{kind}/{id}/{image}?size=64"
+		class="h-10 w-10 rounded-sm bg-gray-100 dark:bg-gray-600"
+	/>
+{/snippet}
+
+{#snippet zkillLink(kind, id)}
+	<!-- The icon is a background: an <img> per row makes scrolling long lists slow. -->
+	<a
+		href={`https://zkillboard.com/${kind}/${id}/`}
+		target="_blank"
+		rel="noopener"
+		class="inline-flex h-4 w-4 shrink-0 bg-(image:--zkill-icon) bg-contain align-middle opacity-80 transition-opacity hover:opacity-100"
+		title="zKillBoard"
+		onclick={(event) => event.stopPropagation()}
+	></a>
+{/snippet}
+
+<!-- The browser skips layout and paint of off-screen chunks. Unlike in a virtual list, every
+     row stays in the page: find-in-page and Tab still reach them. -->
+{#snippet list(rows, row)}
+	{#each chunk(rows) as chunkRows, index (index)}
+		<div class="row-chunk" style:--rows={chunkRows.length}>
+			{#each chunkRows as item (item.id)}
+				{@render row(item)}
+			{/each}
+		</div>
+	{/each}
+{/snippet}
+
+<div
+	class="relative grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-2"
+	style:--zkill-icon="url({asset('/wreck.png')})"
+>
 	<div class="col-span-1">
 		<h1 class="ms-2 text-base font-bold sm:text-xl">Alliances</h1>
 		<div class="col-auto mt-2">
-			{#each data.local?.alliances ?? [] as alliance (alliance.id)}
+			{#snippet allianceRow(alliance)}
 				{@const focus = allianceFocus(alliance.ticker)}
+				{@const highlightTicker = highlight.highlights.alliances.get(focus.ticker)}
+				{@const selected = highlight.isSelected(focus)}
 				<div
 					data-alliance-ticker={focus.ticker}
-					{...rowProps(focus, focus.ticker, highlight.highlights.alliances.get(focus.ticker))}
+					{...rowProps(focus, focus.ticker, highlightTicker, selected)}
 				>
 					<div class="flex min-w-0 flex-1 items-center space-x-2 rtl:space-x-reverse">
 						{#if alliance.ticker}
-							<Avatar
-								cornerStyle="rounded"
-								src="https://images.evetech.net/alliances/{alliance.id}/logo?size=64"
-							/>
+							{@render logo('alliances', alliance.id, 'logo')}
 						{/if}
 						<div class="min-w-0 flex-1 font-medium dark:text-white">
 							<div class="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
@@ -73,20 +114,7 @@
 										{alliance.name}
 									</span>
 									{#if alliance.id}
-										<a
-											href={`https://zkillboard.com/alliance/${alliance.id}/`}
-											target="_blank"
-											rel="noopener"
-											class="inline-flex shrink-0 align-middle"
-											title="zKillBoard"
-											onclick={(event) => event.stopPropagation()}
-										>
-											<img
-												src={asset('/wreck.png')}
-												alt="zKillBoard"
-												class="h-4 w-4 opacity-80 transition-opacity hover:opacity-100"
-											/>
-										</a>
+										{@render zkillLink('alliance', alliance.id)}
 									{/if}
 								{:else}
 									<span class="italic">No Alliance</span>
@@ -101,7 +129,8 @@
 						{alliance.character_count}
 					</div>
 				</div>
-			{/each}
+			{/snippet}
+			{@render list(data.local?.alliances ?? [], allianceRow)}
 		</div>
 	</div>
 	<div
@@ -115,20 +144,16 @@
 	<div class="col-span-1 px-0 sm:px-1">
 		<h1 class="ms-2 text-base font-bold sm:text-xl">Corporations</h1>
 		<div class="col-auto mt-2">
-			{#each corps as corp (corp.id)}
+			{#snippet corpRow(corp)}
+				{@const focus = corpFocus(corp.ticker)}
+				{@const highlightTicker = highlight.highlights.corps.get(corp.ticker)}
+				{@const selected = highlight.isSelected(focus)}
 				<div
 					data-corp-ticker={corp.ticker}
-					{...rowProps(
-						corpFocus(corp.ticker),
-						corp.ticker,
-						highlight.highlights.corps.get(corp.ticker)
-					)}
+					{...rowProps(focus, corp.ticker, highlightTicker, selected)}
 				>
 					<div class="flex min-w-0 flex-1 items-center space-x-4 rtl:space-x-reverse">
-						<Avatar
-							cornerStyle="rounded"
-							src="https://images.evetech.net/corporations/{corp.id}/logo?size=64"
-						/>
+						{@render logo('corporations', corp.id, 'logo')}
 						<div class="min-w-0 flex-1 font-medium dark:text-white">
 							<div class="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
 								<span class="shrink-0 whitespace-nowrap text-primary-700 dark:text-primary-400">
@@ -137,20 +162,7 @@
 								<span class="inline-block max-w-[12rem] truncate align-middle sm:max-w-[16rem]">
 									{corp.name}
 								</span>
-								<a
-									href={`https://zkillboard.com/corporation/${corp.id}/`}
-									target="_blank"
-									rel="noopener"
-									class="inline-flex shrink-0 align-middle"
-									title="zKillBoard"
-									onclick={(event) => event.stopPropagation()}
-								>
-									<img
-										src={asset('/wreck.png')}
-										alt="zKillBoard"
-										class="h-4 w-4 opacity-80 transition-opacity hover:opacity-100"
-									/>
-								</a>
+								{@render zkillLink('corporation', corp.id)}
 							</div>
 							{#if corp.alliance_ticker}
 								<div class="text-pink-600 dark:text-pink-400">
@@ -163,7 +175,8 @@
 						{corp.character_count}
 					</div>
 				</div>
-			{/each}
+			{/snippet}
+			{@render list(corps, corpRow)}
 		</div>
 	</div>
 	<div
@@ -177,19 +190,13 @@
 	<div class="col-span-1 pl-0 sm:pl-1">
 		<h1 class="ms-2 text-base font-bold sm:text-xl">Pilots</h1>
 		<div class="col-auto mt-2">
-			{#each pilots as pilot (pilot.id)}
-				<div
-					{...rowProps(
-						pilotFocus(pilot.id),
-						pilot.corporation_ticker,
-						highlight.highlights.pilots.get(pilot.id)
-					)}
-				>
+			{#snippet pilotRow(pilot)}
+				{@const focus = pilotFocus(pilot)}
+				{@const highlightTicker = highlight.highlights.corps.get(pilot.corporation_ticker)}
+				{@const selected = highlight.isSelected(focus)}
+				<div {...rowProps(focus, pilot.corporation_ticker, highlightTicker, selected)}>
 					<div class="flex min-w-0 flex-1 items-center space-x-4 rtl:space-x-reverse">
-						<Avatar
-							cornerStyle="rounded"
-							src="https://images.evetech.net/characters/{pilot.id}/portrait?size=64"
-						/>
+						{@render logo('characters', pilot.id, 'portrait')}
 						<div class="min-w-0 flex-1 font-medium dark:text-white">
 							<div class="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
 								<span class="inline-block max-w-[12rem] truncate align-middle sm:max-w-[16rem]">
@@ -201,20 +208,7 @@
 								>
 									{pilot.sec_status.toFixed(3)}
 								</span>
-								<a
-									href={`https://zkillboard.com/character/${pilot.id}/`}
-									target="_blank"
-									rel="noopener"
-									class="inline-flex shrink-0 align-middle"
-									title="zKillBoard"
-									onclick={(event) => event.stopPropagation()}
-								>
-									<img
-										src={asset('/wreck.png')}
-										alt="zKillBoard"
-										class="h-4 w-4 opacity-80 transition-opacity hover:opacity-100"
-									/>
-								</a>
+								{@render zkillLink('character', pilot.id)}
 							</div>
 							<div>
 								{#if pilot.alliance_ticker}
@@ -227,7 +221,8 @@
 						</div>
 					</div>
 				</div>
-			{/each}
+			{/snippet}
+			{@render list(pilots, pilotRow)}
 		</div>
 	</div>
 </div>

@@ -76,6 +76,16 @@ function defineScanTables(schemaName) {
 			data: json().notNull(),
 			raw_data: text().notNull(),
 
+			// Counters of the group timeline. Stored, because reading them from `data` makes
+			// Postgres parse the whole JSON of every scan in the group.
+			total_pilots: integer().generatedAlwaysAs(sql`(data ->> 'total_pilots')::int`),
+			on_grid_objects: integer().generatedAlwaysAs(
+				sql`(data -> 'on_grid' ->> 'total_objects')::int`
+			),
+			off_grid_objects: integer().generatedAlwaysAs(
+				sql`(data -> 'off_grid' ->> 'total_objects')::int`
+			),
+
 			created_at: timestamptz().defaultNow().notNull(),
 			created_by: text().references(() => authUsers.id, { onDelete: 'set null' })
 		},
