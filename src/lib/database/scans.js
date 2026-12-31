@@ -1,10 +1,10 @@
 /**
  * All DB functions related to scans
  */
-import { db } from '$lib/database/client';
+import { db } from '#lib/database/client.js';
 import { scans, scanGroups } from '../database/schema';
 import { eq, desc, and, isNull, sql } from 'drizzle-orm';
-import { withSpan } from '$lib/server/tracer';
+import { withSpan } from '#lib/server/tracer.js';
 import { escapeLikePattern } from './like.js';
 
 /** One scan with its group's system, visibility and owner, or null. @param {string} id */

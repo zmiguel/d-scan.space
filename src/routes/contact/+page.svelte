@@ -1,6 +1,6 @@
 <script>
 	import { RocketSolid, GithubSolid, DiscordSolid, EnvelopeSolid } from 'flowbite-svelte-icons';
-	import MetaTags from '$lib/components/MetaTags.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
 
 	// Contact details
 	const contacts = [

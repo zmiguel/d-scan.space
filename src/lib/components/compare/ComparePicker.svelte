@@ -1,6 +1,6 @@
 <script>
 	import { resolve } from '$app/paths';
-	import { formatUtcTimestamp } from '$lib/utils/time.js';
+	import { formatUtcTimestamp } from '#lib/utils/time.js';
 
 	/**
 	 * GET form to `/compare`, which resolves the two inputs (scan links, scan group links or

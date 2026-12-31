@@ -1,8 +1,8 @@
 <script>
 	import { page } from '$app/state';
-	import { asset } from '$app/paths';
-	import MetaTags from '$lib/components/MetaTags.svelte';
-	import ScanList from '$lib/components/ScanList.svelte';
+	import EveLoginForm from '#lib/components/EveLoginForm.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
+	import ScanList from '#lib/components/ScanList.svelte';
 
 	let { data } = $props();
 </script>
@@ -20,32 +20,7 @@
 		{#if data.requiresLogin}
 			<div class="flex min-h-[300px] flex-col items-center justify-center gap-4 p-4 text-center">
 				<p class="text-sm sm:text-base">You need to login to view your personal scans.</p>
-				<form method="POST" action="/signin">
-					<input type="hidden" name="providerId" value="eveonline" />
-					<input type="hidden" name="redirectTo" value={page.url.pathname} />
-					<button type="submit" class="w-full cursor-pointer">
-						<img
-							src={asset('/eve-sso-login-black-large.png')}
-							alt="Login with EVE Online"
-							class="hidden w-full sm:block dark:hidden"
-						/>
-						<img
-							src={asset('/eve-sso-login-white-large.png')}
-							alt="Login with EVE Online"
-							class="hidden w-full sm:dark:block"
-						/>
-						<img
-							src={asset('/eve-sso-login-black-small.png')}
-							alt="Login with EVE Online"
-							class="w-full sm:hidden dark:hidden"
-						/>
-						<img
-							src={asset('/eve-sso-login-white-small.png')}
-							alt="Login with EVE Online"
-							class="hidden w-full dark:block sm:dark:hidden"
-						/>
-					</button>
-				</form>
+				<EveLoginForm redirectTo={page.url.pathname} />
 			</div>
 		{:else}
 			<ScanList

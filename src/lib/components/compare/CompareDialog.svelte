@@ -1,7 +1,7 @@
 <script>
 	import { Modal } from 'flowbite-svelte';
 	import ComparePicker from './ComparePicker.svelte';
-	import { formatDuration, formatUtcTimestamp } from '$lib/utils/time.js';
+	import { formatDuration, formatUtcTimestamp } from '#lib/utils/time.js';
 
 	/**
 	 * "Compare" button of the scan page: dialog to compare this scan with another scan of the

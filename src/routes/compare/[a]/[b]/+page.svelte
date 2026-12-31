@@ -1,11 +1,11 @@
 <script>
 	import { resolve } from '$app/paths';
-	import MetaTags from '$lib/components/MetaTags.svelte';
-	import ComparePicker from '$lib/components/compare/ComparePicker.svelte';
-	import DirectionalDiff from '$lib/components/compare/DirectionalDiff.svelte';
-	import LocalDiff from '$lib/components/compare/LocalDiff.svelte';
-	import { comparePath } from '$lib/utils/scanRef.js';
-	import { formatDuration, formatUtcTimestamp } from '$lib/utils/time.js';
+	import MetaTags from '#lib/components/MetaTags.svelte';
+	import ComparePicker from '#lib/components/compare/ComparePicker.svelte';
+	import DirectionalDiff from '#lib/components/compare/DirectionalDiff.svelte';
+	import LocalDiff from '#lib/components/compare/LocalDiff.svelte';
+	import { comparePath } from '#lib/utils/scanRef.js';
+	import { formatDuration, formatUtcTimestamp } from '#lib/utils/time.js';
 	import { ArrowsRepeatOutline } from 'flowbite-svelte-icons';
 
 	let { data } = $props();
@@ -56,7 +56,7 @@
 		{@render scanCard('Before', data.before)}
 		<a
 			href={resolve(comparePath(data.after.id, data.before.id))}
-			data-sveltekit-noscroll
+			data-sveltekit-reset="false"
 			title="Swap before and after"
 			class="inline-flex shrink-0 items-center justify-center gap-1 self-center rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
 		>

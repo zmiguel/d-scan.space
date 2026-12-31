@@ -1,6 +1,6 @@
 <script>
-	import MetaTags from '$lib/components/MetaTags.svelte';
-	import ComparePicker from '$lib/components/compare/ComparePicker.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
+	import ComparePicker from '#lib/components/compare/ComparePicker.svelte';
 
 	let { data } = $props();
 </script>

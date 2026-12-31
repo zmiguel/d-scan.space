@@ -1,5 +1,5 @@
 /**
- * EVE character ownership checks for Auth.js.
+ * EVE character ownership checks for sign-in and sessions.
  *
  * Accounts are keyed by CharacterID, which never changes when a character is sold or
  * transferred to another EVE account. EVE SSO exposes a CharacterOwnerHash that *does*
@@ -7,7 +7,7 @@
  * and compared:
  *
  * - on sign-in (`enforceOwnerOnSignIn`): a changed hash unlinks the character from the
- *   previous user before Auth.js resolves the account, so the new owner gets a fresh
+ *   previous user before the sign-in looks up the account, so the new owner gets a fresh
  *   user (or links it to the user they are signed in as) instead of the old account;
  * - on every session read (`validateSessionOwner`): sessions whose sign-in character was
  *   unlinked, moved to another user, or now has a different owner are dropped.
@@ -21,7 +21,7 @@ import {
 } from '../database/accounts.js';
 
 export const SIGN_IN_OUTCOME = Object.freeze({
-	/** Character not linked yet; Auth.js links it and the hash is stored afterwards. */
+	/** Character not linked yet; `linkCharacter` links it and stores the hash. */
 	NEW_LINK: 'new_link',
 	/** Stored hash matches the current owner. */
 	MATCH: 'match',
@@ -44,7 +44,7 @@ export function classifySignIn(storedAccount, ownerHash) {
 }
 
 /**
- * Auth.js `signIn` callback body for EVE profiles.
+ * Runs before a sign-in looks up the character's account.
  * @param {{ CharacterID?: unknown, CharacterOwnerHash?: string } | undefined} profile
  * @returns {Promise<boolean>} whether the sign-in may proceed
  */
@@ -91,7 +91,7 @@ export function isSessionBindingValid(token, storedAccount) {
 }
 
 /**
- * Auth.js `jwt` callback check for existing sessions.
+ * Check for existing sessions.
  * Fails open on database errors so a DB hiccup does not sign everyone out.
  * @param {{ sub?: string, characterId?: unknown, characterOwnerHash?: string }} token
  * @returns {Promise<boolean>} false when the session must be dropped

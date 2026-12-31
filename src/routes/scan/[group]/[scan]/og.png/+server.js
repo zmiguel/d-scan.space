@@ -1,7 +1,7 @@
-import { buildScanOgSvg } from '$lib/server/og-image.js';
-import { renderPng } from '$lib/server/og-render.js';
-import { getScanView } from '$lib/server/scan-view.js';
-import { withSpan } from '$lib/server/tracer.js';
+import { buildScanOgSvg } from '#lib/server/og-image.js';
+import { renderPng } from '#lib/server/og-render.js';
+import { getScanView } from '#lib/server/scan-view.js';
+import { withSpan } from '#lib/server/tracer.js';
 import { error } from '@sveltejs/kit';
 
 /**

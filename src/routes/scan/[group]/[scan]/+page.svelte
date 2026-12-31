@@ -1,14 +1,14 @@
 <script>
-	import TopBar from '$lib/components/TopBar.svelte';
-	import UpdateScan from '$lib/components/UpdateScan.svelte';
-	import ScanTimeLine from '$lib/components/ScanTimeLine.svelte';
-	import ScanTabs from '$lib/components/ScanTabs.svelte';
-	import MetaTags from '$lib/components/MetaTags.svelte';
+	import TopBar from '#lib/components/TopBar.svelte';
+	import UpdateScan from '#lib/components/UpdateScan.svelte';
+	import ScanTimeLine from '#lib/components/ScanTimeLine.svelte';
+	import ScanTabs from '#lib/components/ScanTabs.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
 	import { Toast } from 'flowbite-svelte';
-	import { browser } from '$app/environment';
-	import { buildGroupStats, SHIP_CATEGORY_ID } from '$lib/utils/directional.js';
-	import { countAlliances, topAlliances } from '$lib/utils/local.js';
-	import { formatUtcTimestamp } from '$lib/utils/time.js';
+	import { browser } from '$app/env';
+	import { buildGroupStats, SHIP_CATEGORY_ID } from '#lib/utils/directional.js';
+	import { countAlliances, topAlliances } from '#lib/utils/local.js';
+	import { formatUtcTimestamp } from '#lib/utils/time.js';
 
 	// Define the expected structure for data
 	/**

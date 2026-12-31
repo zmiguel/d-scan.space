@@ -74,7 +74,6 @@ services:
       AUTH_SECRET: ${AUTH_SECRET:-}
       AUTH_EVEONLINE_ID: ${AUTH_EVEONLINE_ID:-}
       AUTH_EVEONLINE_SECRET: ${AUTH_EVEONLINE_SECRET:-}
-      AUTH_TRUST_HOST: ${AUTH_TRUST_HOST:-true}
 
       # Limits / ESI tuning (empty = code default)
       LOCAL_SCAN_MAX_LINES: ${LOCAL_SCAN_MAX_LINES:-}

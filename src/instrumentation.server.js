@@ -1,10 +1,9 @@
-// Loaded by SvelteKit before the app (kit.experimental.instrumentation.server), so pg is
-// patched before it is imported. Setup shared with the worker: $lib/server/telemetry.js.
+// Loaded by SvelteKit before the app, so pg is patched before it is imported. Setup shared
+// with the worker: #lib/server/telemetry.js.
 import { readFileSync } from 'node:fs';
-import { env } from '$env/dynamic/private';
-import { startTelemetry } from '$lib/server/telemetry.js';
+import { startTelemetry } from '#lib/server/telemetry.js';
 
-const read = (name) => env[name] || process.env[name] || '';
+const read = (name) => process.env[name] || '';
 
 // adapter-node runs from the project root (Dockerfile: /app with package.json beside build/).
 const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));

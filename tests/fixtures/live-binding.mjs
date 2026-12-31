@@ -1,4 +1,4 @@
-// An export reassigned after import, like SvelteKit's `private_env` (set by Server.init).
+// An export reassigned after import, like `manifest` in SvelteKit's server runtime.
 export let value = 'initial';
 
 export function update(next) {

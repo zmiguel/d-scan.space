@@ -53,7 +53,7 @@ describe('enforceOwnerOnSignIn', () => {
 		expect(mockDetach).not.toHaveBeenCalled();
 	});
 
-	it('unlinks a transferred character from the previous user before Auth.js resolves it', async () => {
+	it('unlinks a transferred character from the previous user before the sign-in looks it up', async () => {
 		mockGetEveAccount.mockResolvedValue({ userId: 'seller', ownerHash: 'owner-old' });
 		mockDetach.mockResolvedValue('seller');
 

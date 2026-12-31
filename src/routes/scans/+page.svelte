@@ -1,6 +1,6 @@
 <script>
-	import MetaTags from '$lib/components/MetaTags.svelte';
-	import ScanList from '$lib/components/ScanList.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
+	import ScanList from '#lib/components/ScanList.svelte';
 
 	let { data } = $props();
 </script>

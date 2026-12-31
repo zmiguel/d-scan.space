@@ -1,14 +1,14 @@
 <script>
 	import { untrack } from 'svelte';
-	import { secStatusColor } from '$lib/utils/secStatus';
+	import { secStatusColor } from '#lib/utils/secStatus.js';
 	import { asset } from '$app/paths';
 	import {
 		LocalHighlight,
 		allianceFocus,
 		corpFocus,
 		pilotFocus
-	} from '$lib/utils/localHighlight.svelte.js';
-	import { tickerRowStyle } from '$lib/utils/tickerStyles';
+	} from '#lib/utils/localHighlight.svelte.js';
+	import { tickerRowStyle } from '#lib/utils/tickerStyles.js';
 
 	let { data, corps = [], pilots = [] } = $props();
 
@@ -88,7 +88,7 @@
 
 <div
 	class="relative grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-2"
-	style:--zkill-icon="url({asset('/wreck.png')})"
+	style:--zkill-icon="url({asset('wreck.png')})"
 >
 	<div class="col-span-1">
 		<h1 class="ms-2 text-base font-bold sm:text-xl">Alliances</h1>

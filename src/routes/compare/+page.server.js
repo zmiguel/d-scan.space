@@ -1,6 +1,6 @@
-import { getScanByID, getScanTimeline } from '$lib/database/scans.js';
-import { withSpan } from '$lib/server/tracer.js';
-import { comparePath, parseScanReference } from '$lib/utils/scanRef.js';
+import { getScanByID, getScanTimeline } from '#lib/database/scans.js';
+import { withSpan } from '#lib/server/tracer.js';
+import { comparePath, parseScanReference } from '#lib/utils/scanRef.js';
 import { redirect } from '@sveltejs/kit';
 
 const TYPE_LABEL = { local: 'local scan', directional: 'd-scan' };

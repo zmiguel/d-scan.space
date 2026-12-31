@@ -1,5 +1,5 @@
 <script>
-	import MetaTags from '$lib/components/MetaTags.svelte';
+	import MetaTags from '#lib/components/MetaTags.svelte';
 </script>
 
 <MetaTags

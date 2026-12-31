@@ -1,9 +1,9 @@
 <script>
 	import { Avatar } from 'flowbite-svelte';
-	import { secStatusColor } from '$lib/utils/secStatus';
+	import { secStatusColor } from '#lib/utils/secStatus.js';
 	import { asset } from '$app/paths';
-	import LocalDisclosure from '$lib/components/LocalDisclosure.svelte';
-	import TruncatedText from '$lib/components/TruncatedText.svelte';
+	import LocalDisclosure from '#lib/components/LocalDisclosure.svelte';
+	import TruncatedText from '#lib/components/TruncatedText.svelte';
 
 	let { data } = $props();
 </script>
@@ -17,7 +17,7 @@
 		title="zKillBoard"
 	>
 		<img
-			src={asset('/wreck.png')}
+			src={asset('wreck.png')}
 			alt="zKillBoard"
 			class="h-4 w-4 opacity-80 transition-opacity hover:opacity-100"
 		/>

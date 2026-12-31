@@ -5,8 +5,8 @@
  * counted once per bucket, so no `COUNT(DISTINCT ...)` sort/hash is needed. Callers
  * cache the results (see src/routes/stats/+page.server.js).
  */
-import { db } from '$lib/database/client';
-import { withSpan } from '$lib/server/tracer';
+import { db } from '#lib/database/client.js';
+import { withSpan } from '#lib/server/tracer.js';
 import { characters, corporations, alliances, scans, scanGroups } from '../database/schema';
 import { SHIP_CATEGORY_ID } from '../utils/directional.js';
 import { eq, sql } from 'drizzle-orm';

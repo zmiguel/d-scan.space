@@ -1,12 +1,12 @@
 <script>
 	import { untrack } from 'svelte';
-	import { buildGroupStats, listGroups, sortCategories } from '$lib/utils/directional.js';
-	import { buildInterestingItems } from '$lib/utils/interesting_items.js';
-	import { GroupHighlight } from '$lib/utils/groupHighlight.svelte.js';
-	import GroupSummary from '$lib/components/directional/GroupSummary.svelte';
-	import GridColumn from '$lib/components/directional/GridColumn.svelte';
-	import InterestingItemCard from '$lib/components/directional/InterestingItemCard.svelte';
-	import CompositionBar from '$lib/components/directional/CompositionBar.svelte';
+	import { buildGroupStats, listGroups, sortCategories } from '#lib/utils/directional.js';
+	import { buildInterestingItems } from '#lib/utils/interesting_items.js';
+	import { GroupHighlight } from '#lib/utils/groupHighlight.svelte.js';
+	import GroupSummary from '#lib/components/directional/GroupSummary.svelte';
+	import GridColumn from '#lib/components/directional/GridColumn.svelte';
+	import InterestingItemCard from '#lib/components/directional/InterestingItemCard.svelte';
+	import CompositionBar from '#lib/components/directional/CompositionBar.svelte';
 
 	let { data, interestingRules } = $props();
 

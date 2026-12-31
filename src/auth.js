@@ -1,251 +1,191 @@
-import { env } from '$env/dynamic/private';
-import logger from '$lib/logger';
-import { SvelteKitAuth } from '@auth/sveltekit';
-import EveOnline from '@auth/sveltekit/providers/eveonline';
-import { DrizzleAdapter } from '@auth/drizzle-adapter';
-import { db } from '$lib/database/client';
-import {
-	authAccounts,
-	authAuthenticators,
-	authSessions,
-	authUsers,
-	authVerificationTokens
-} from '$lib/database/schema';
-import { EVE_PROVIDER, characterImage, parseCharacterId } from '$lib/database/accounts';
-import { enforceOwnerOnSignIn, validateSessionOwner } from '$lib/server/eve-ownership';
-import { and, eq } from 'drizzle-orm';
+/**
+ * EVE SSO sign-in (OAuth 2 authorization code flow) and encrypted cookie sessions.
+ *
+ * The app only uses EVE SSO for identity (`publicData` scope) and makes no authenticated
+ * ESI calls, so the access token is used once to read the character and never stored.
+ */
+import { randomBytes } from 'node:crypto';
+import { redirect } from '@sveltejs/kit';
+import logger from '#lib/logger.js';
+import { getUserSession, linkCharacter } from '#lib/database/accounts.js';
+import { USER_AGENT } from '#lib/server/constants.js';
+import { enforceOwnerOnSignIn, validateSessionOwner } from '#lib/server/eve-ownership.js';
+import { safeRedirectPath } from '#lib/server/redirects.js';
+import { seal, unseal } from '#lib/server/sealed-cookie.js';
 
-/** Token fields older versions stored in the session JWT; removed on the next refresh. */
-const LEGACY_TOKEN_FIELDS = [
-	'accessToken',
-	'refreshToken',
-	'idToken',
-	'rawProfile',
-	'scope',
-	'tokenType',
-	'sessionState',
-	'accessTokenExpiresAt',
-	'tokenExpiresOn',
-	'esiScopes',
-	'esiTokenType',
-	'intellectualProperty',
-	'accountType'
-];
+const AUTHORIZE_URL = 'https://login.eveonline.com/v2/oauth/authorize';
+const TOKEN_URL = 'https://login.eveonline.com/v2/oauth/token';
+// shortcut: CCP deprecated this URL in 2021 but still serves it; if sign-ins start failing
+// here, move to /v2/oauth/verify after checking that it returns the same CharacterOwnerHash.
+const VERIFY_URL = 'https://login.eveonline.com/oauth/verify';
+/** Registered in the CCP developer portal; served by src/routes/auth/callback/eveonline. */
+const CALLBACK_PATH = '/auth/callback/eveonline';
+const SSO_TIMEOUT_MS = 15_000;
+
+/** Sessions end after 30 days without a visit; every session read renews them. */
+const SESSION_MAX_AGE = 30 * 24 * 60 * 60;
+const STATE_MAX_AGE = 15 * 60;
+
+/** The names Auth.js used, so sessions from before it was removed stay valid. */
+function cookieName(kind, url) {
+	return `${url.protocol === 'https:' ? '__Secure-' : ''}authjs.${kind}`;
+}
+
+function cookieOptions(url) {
+	return { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:' };
+}
+
+function readCookie({ cookies, url }, kind) {
+	const name = cookieName(kind, url);
+	return unseal(name, cookies.get(name));
+}
+
+function writeCookie({ cookies, url }, kind, payload, maxAge) {
+	const name = cookieName(kind, url);
+	cookies.set(name, seal(name, payload, maxAge), { ...cookieOptions(url), maxAge });
+}
+
+function clearCookie({ cookies, url }, kind) {
+	cookies.delete(cookieName(kind, url), cookieOptions(url));
+}
+
+function writeSession(event, { sub, characterId, characterOwnerHash }) {
+	writeCookie(event, 'session-token', { sub, characterId, characterOwnerHash }, SESSION_MAX_AGE);
+}
+
+/** Resolves the session cookie and renews it; drops it when it is no longer valid. */
+async function readSession(event) {
+	if (!event.cookies.get(cookieName('session-token', event.url))) return null;
+
+	const token = readCookie(event, 'session-token');
+	if (!token?.sub || !(await validateSessionOwner(token))) {
+		clearCookie(event, 'session-token');
+		return null;
+	}
+
+	let session;
+	try {
+		session = await getUserSession(token.sub, token.characterId);
+	} catch (err) {
+		// Keep the cookie: a database hiccup must not sign everyone out.
+		logger.error({ err }, 'Failed to load the session');
+		return null;
+	}
+
+	if (session) writeSession(event, token);
+	else clearCookie(event, 'session-token');
+	return session;
+}
 
 /**
- * Drizzle adapter that never persists OAuth tokens. The app only uses EVE SSO for
- * identity (`publicData` scope) and makes no authenticated ESI calls, so storing
- * access/refresh tokens would only create a liability.
+ * Adds `locals.auth()`, which resolves to the session or null. Layout and page loads both
+ * call it and it runs several queries, so the result is kept for the request.
+ * @type {import('@sveltejs/kit/hooks').Handle}
  */
-function createAdapter() {
-	const adapter = DrizzleAdapter(db, {
-		usersTable: authUsers,
-		accountsTable: authAccounts,
-		sessionsTable: authSessions,
-		verificationTokensTable: authVerificationTokens,
-		authenticatorsTable: authAuthenticators
+export async function authHandle({ event, resolve }) {
+	let pending;
+	event.locals.auth = () => (pending ??= readSession(event));
+	return resolve(event);
+}
+
+/** Sends the browser to EVE SSO. Signed-in users link the character they pick there. */
+export async function signIn(event) {
+	const formData = await event.request.formData();
+	const state = randomBytes(32).toString('base64url');
+	const redirectTo = safeRedirectPath(formData.get('redirectTo'));
+	writeCookie(event, 'state', { state, redirectTo }, STATE_MAX_AGE);
+
+	const params = new URLSearchParams({
+		response_type: 'code',
+		client_id: process.env.AUTH_EVEONLINE_ID ?? '',
+		redirect_uri: event.url.origin + CALLBACK_PATH,
+		scope: 'publicData',
+		state
 	});
-	const linkAccount = adapter.linkAccount.bind(adapter);
-	adapter.linkAccount = (account) =>
-		linkAccount({ ...account, access_token: null, refresh_token: null, id_token: null });
-	return adapter;
+	redirect(303, `${AUTHORIZE_URL}?${params}`, { external: true });
 }
 
-async function ensurePrimaryCharacter(userId, profile) {
-	if (!userId || !profile) {
-		return;
-	}
-
-	const characterId = parseCharacterId(profile.CharacterID);
-	if (!characterId) {
-		return;
-	}
-
-	const [currentUser] = await db
-		.select({
-			primaryCharacterId: authUsers.primary_character_id,
-			name: authUsers.name,
-			image: authUsers.image
-		})
-		.from(authUsers)
-		.where(eq(authUsers.id, userId))
-		.limit(1);
-
-	if (!currentUser || currentUser.primaryCharacterId) {
-		return;
-	}
-
-	await db
-		.update(authUsers)
-		.set({
-			primary_character_id: characterId,
-			name: profile.CharacterName ?? currentUser.name,
-			image: characterImage(characterId) ?? currentUser.image
-		})
-		.where(eq(authUsers.id, userId));
+export async function signOut(event) {
+	const formData = await event.request.formData();
+	clearCookie(event, 'session-token');
+	redirect(303, safeRedirectPath(formData.get('redirectTo')));
 }
 
-/** Refreshes name/portrait and records the owner hash of the character that just signed in. */
-async function updateLinkedCharacter(userId, profile) {
-	if (!userId || !profile) {
-		return;
+async function fetchSso(url, init) {
+	const response = await fetch(url, {
+		...init,
+		headers: { ...init.headers, Accept: 'application/json', 'User-Agent': USER_AGENT },
+		signal: AbortSignal.timeout(SSO_TIMEOUT_MS)
+	});
+	if (!response.ok) {
+		const body = (await response.text()).slice(0, 200);
+		throw new Error(`EVE SSO answered ${response.status} on ${new URL(url).pathname}: ${body}`);
 	}
+	return response.json();
+}
 
-	const characterId = parseCharacterId(profile.CharacterID);
-	if (!characterId) {
-		return;
-	}
-
-	await db
-		.update(authAccounts)
-		.set({
-			character_name: profile.CharacterName ?? null,
-			character_image: characterImage(characterId),
-			...(profile.CharacterOwnerHash ? { character_owner_hash: profile.CharacterOwnerHash } : {})
+/** Trades the authorization code for the character that signed in. */
+async function fetchProfile(code, origin) {
+	const credentials = [process.env.AUTH_EVEONLINE_ID, process.env.AUTH_EVEONLINE_SECRET]
+		.map((part) => encodeURIComponent(part ?? ''))
+		.join(':');
+	const { access_token } = await fetchSso(TOKEN_URL, {
+		method: 'POST',
+		headers: { Authorization: `Basic ${btoa(credentials)}` },
+		body: new URLSearchParams({
+			grant_type: 'authorization_code',
+			code,
+			redirect_uri: origin + CALLBACK_PATH
 		})
-		.where(
-			and(
-				eq(authAccounts.userId, userId),
-				eq(authAccounts.provider, EVE_PROVIDER),
-				eq(authAccounts.providerAccountId, String(characterId))
-			)
+	});
+	return fetchSso(VERIFY_URL, { headers: { Authorization: `Bearer ${access_token}` } });
+}
+
+/**
+ * Signs in the character EVE SSO sent back.
+ * @returns {Promise<string | null>} error code for /auth/signin, null on success
+ */
+async function signInCharacter(event, pending) {
+	const { searchParams, origin } = event.url;
+	const code = searchParams.get('code');
+	if (!pending || searchParams.get('state') !== pending.state || !code) {
+		logger.warn(
+			{ ssoError: searchParams.get('error'), hasState: Boolean(pending) },
+			'EVE sign-in rejected: cancelled, expired or not started here'
 		);
+		return 'failed';
+	}
+
+	try {
+		const profile = await fetchProfile(code, origin);
+		if (!(await enforceOwnerOnSignIn(profile))) return 'denied';
+
+		// Not locals.auth(): it returns null on a database error and for a session whose
+		// character was transferred. The new character would then get a user of its own.
+		const token = readCookie(event, 'session-token');
+		const session = token?.sub && (await getUserSession(token.sub, token.characterId));
+
+		const userId = await linkCharacter(profile, session?.user.id);
+		if (!userId) return 'linked';
+
+		writeSession(event, {
+			sub: userId,
+			characterId: profile.CharacterID,
+			characterOwnerHash: profile.CharacterOwnerHash
+		});
+		return null;
+	} catch (err) {
+		logger.error({ err }, 'EVE sign-in failed');
+		return 'failed';
+	}
 }
 
-export const {
-	handle: authHandle,
-	signIn,
-	signOut
-} = SvelteKitAuth({
-	trustHost: true,
-	adapter: createAdapter(),
-	session: {
-		strategy: 'jwt'
-	},
-	providers: [
-		EveOnline({
-			clientId: env.AUTH_EVEONLINE_ID,
-			clientSecret: env.AUTH_EVEONLINE_SECRET
-		})
-	],
-	callbacks: {
-		// Runs after EVE SSO returns and before Auth.js looks up/links the account.
-		async signIn({ account, profile }) {
-			if (account?.provider !== EVE_PROVIDER) {
-				return true;
-			}
-			return enforceOwnerOnSignIn(profile);
-		},
-		async jwt({ token, account, profile, user }) {
-			const userId = token.sub ?? user?.id ?? null;
+/** Handles the redirect back from EVE SSO. */
+export async function completeSignIn(event) {
+	const pending = readCookie(event, 'state');
+	clearCookie(event, 'state');
 
-			for (const field of LEGACY_TOKEN_FIELDS) {
-				delete token[field];
-			}
-
-			if (!account) {
-				// Existing session: drop it if its character was transferred or unlinked.
-				return (await validateSessionOwner(token)) ? token : null;
-			}
-
-			token.provider = account.provider;
-			token.providerAccountId = account.providerAccountId;
-
-			if (profile) {
-				token.id = String(profile.CharacterID ?? token.id ?? '');
-				token.characterId = profile.CharacterID ?? token.characterId;
-				token.characterName = profile.CharacterName ?? token.characterName;
-				token.characterOwnerHash = profile.CharacterOwnerHash ?? token.characterOwnerHash;
-			}
-
-			if (user) {
-				token.userName = user.name ?? token.userName;
-				token.userImage = user.image ?? token.userImage;
-				token.userEmail = user.email ?? token.userEmail;
-			}
-
-			if (userId && profile && account.provider === EVE_PROVIDER) {
-				try {
-					await ensurePrimaryCharacter(userId, profile);
-					await updateLinkedCharacter(userId, profile);
-				} catch (error) {
-					logger.error({ err: error }, 'Failed to sync character data during login');
-				}
-			}
-
-			return token;
-		},
-		async session({ session, token }) {
-			const userId = token.sub ?? null;
-			let primaryCharacterId = parseCharacterId(token.characterId);
-			let primaryName = token.userName ?? session.user?.name ?? token.characterName ?? null;
-			let primaryImage =
-				token.userImage ?? session.user?.image ?? characterImage(primaryCharacterId);
-			let linkedCharacters = [];
-
-			if (userId) {
-				const [dbUser] = await db
-					.select({
-						name: authUsers.name,
-						image: authUsers.image,
-						primaryCharacterId: authUsers.primary_character_id
-					})
-					.from(authUsers)
-					.where(eq(authUsers.id, userId))
-					.limit(1);
-
-				const linkedAccounts = await db
-					.select({
-						providerAccountId: authAccounts.providerAccountId,
-						characterName: authAccounts.character_name,
-						characterImage: authAccounts.character_image
-					})
-					.from(authAccounts)
-					.where(and(eq(authAccounts.userId, userId), eq(authAccounts.provider, EVE_PROVIDER)));
-
-				linkedCharacters = linkedAccounts
-					.map((linkedAccount) => {
-						const linkedCharacterId = parseCharacterId(linkedAccount.providerAccountId);
-						if (!linkedCharacterId) {
-							return null;
-						}
-
-						return {
-							characterId: linkedCharacterId,
-							name: linkedAccount.characterName ?? `Character ${linkedCharacterId}`,
-							image: linkedAccount.characterImage ?? characterImage(linkedCharacterId)
-						};
-					})
-					.filter(Boolean);
-
-				primaryCharacterId = dbUser?.primaryCharacterId ?? primaryCharacterId;
-				const primaryCharacter =
-					linkedCharacters.find(
-						(linkedCharacter) => linkedCharacter.characterId === primaryCharacterId
-					) ?? null;
-
-				primaryName = dbUser?.name ?? primaryCharacter?.name ?? primaryName;
-				primaryImage = dbUser?.image ?? primaryCharacter?.image ?? primaryImage;
-				linkedCharacters = linkedCharacters.map((linkedCharacter) => ({
-					...linkedCharacter,
-					isPrimary: linkedCharacter.characterId === primaryCharacterId
-				}));
-			}
-
-			session.user = {
-				...session.user,
-				id: userId,
-				name: primaryName,
-				image: primaryImage
-			};
-
-			session.eve = {
-				characterId: primaryCharacterId,
-				characterName: primaryName,
-				linkedCharacters
-			};
-
-			return session;
-		}
-	}
-});
+	const redirectTo = pending?.redirectTo ?? '/';
+	const error = await signInCharacter(event, pending);
+	redirect(302, error ? `/auth/signin?${new URLSearchParams({ error, redirectTo })}` : redirectTo);
+}

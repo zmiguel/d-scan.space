@@ -1,19 +1,19 @@
-import { USER_AGENT } from '$lib/server/constants';
-import logger from '$lib/logger';
-import { recordHttpRequest } from '$lib/server/metrics';
-import { withSpan } from '$lib/server/tracer';
-import { closeDb, runMigrations } from '$lib/database/client';
-import { building } from '$app/environment';
+import { USER_AGENT } from '#lib/server/constants.js';
+import logger from '#lib/logger.js';
+import { recordHttpRequest } from '#lib/server/metrics.js';
+import { withSpan } from '#lib/server/tracer.js';
+import { closeDb, runMigrations } from '#lib/database/client.js';
+import { building } from '$app/env';
 import { sequence } from '@sveltejs/kit/hooks';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
-import { authHandle } from '$auth';
-import { APP_RECOMMENDED, APP_REQUIRED, validateProductionEnv } from '$lib/server/env-check';
+import { authHandle } from '#auth';
+import { APP_RECOMMENDED, APP_REQUIRED, validateProductionEnv } from '#lib/server/env-check.js';
 
 /**
  * Runs once before the server handles its first request (adapter-node awaits it before
  * listening), so requests never hit a half-migrated schema. A failed migration or a
  * missing required variable (production) rejects here and stops the server from starting.
- * @type {import('@sveltejs/kit').ServerInit}
+ * @type {import('@sveltejs/kit/hooks').ServerInit}
  */
 export async function init() {
 	logger.info('Current User-Agent: ' + USER_AGENT);
@@ -36,11 +36,11 @@ if (!globalThis[SHUTDOWN_LISTENER]) {
 /**
  * Request metrics and the request's SERVER span (`server.hooks.handle_request`).
  *
- * SvelteKit's own root span (`sveltekit.handle.root`, kit.experimental.tracing.server) is
+ * SvelteKit's own root span (`sveltekit.handle.root`, `tracing.server` in vite.config.js) is
  * kind INTERNAL. Trace views, span metrics and service graphs (e.g. Tempo/Grafana) select
  * requests by their SERVER span, and existing queries use this span name, so it is kept
  * (removing it in favour of Kit's span made request traces disappear from those views).
- * @type {import('@sveltejs/kit').Handle}
+ * @type {import('@sveltejs/kit/hooks').Handle}
  */
 const metricsHandle = async ({ event, resolve }) => {
 	return await withSpan(
@@ -88,24 +88,9 @@ const metricsHandle = async ({ event, resolve }) => {
 };
 
 /**
- * `locals.auth()` decodes the session JWT and runs the jwt/session callbacks (several
- * DB lookups) on every call. Layout and page loads both call it, so memoize it per request.
- * @type {import('@sveltejs/kit').Handle}
- */
-const memoizeAuthHandle = async ({ event, resolve }) => {
-	const auth = event.locals.auth;
-	if (typeof auth === 'function') {
-		/** @type {ReturnType<typeof auth> | undefined} */
-		let pending;
-		event.locals.auth = () => (pending ??= auth());
-	}
-	return resolve(event);
-};
-
-/**
  * Baseline security headers. A full CSP is not set because the app relies on inline
  * scripts (SvelteKit hydration, analytics loader in app.html).
- * @type {import('@sveltejs/kit').Handle}
+ * @type {import('@sveltejs/kit/hooks').Handle}
  */
 const securityHeadersHandle = async ({ event, resolve }) => {
 	const response = await resolve(event);
@@ -126,4 +111,4 @@ const securityHeadersHandle = async ({ event, resolve }) => {
 	return response;
 };
 
-export const handle = sequence(metricsHandle, securityHeadersHandle, authHandle, memoizeAuthHandle);
+export const handle = sequence(metricsHandle, securityHeadersHandle, authHandle);

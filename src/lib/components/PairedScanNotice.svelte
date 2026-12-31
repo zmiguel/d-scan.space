@@ -2,7 +2,7 @@
 	import { Popover } from 'flowbite-svelte';
 	import { ClockOutline } from 'flowbite-svelte-icons';
 	import { resolve } from '$app/paths';
-	import { formatDuration, formatUtcTimestamp } from '$lib/utils/time.js';
+	import { formatDuration, formatUtcTimestamp } from '#lib/utils/time.js';
 
 	/**
 	 * Which other scan's data is shown next to this one and how much older it is (local +

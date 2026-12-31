@@ -4,9 +4,9 @@
 	import Delta from './Delta.svelte';
 	import CountCell from './CountCell.svelte';
 	import StatusBadge from './StatusBadge.svelte';
-	import TruncatedText from '$lib/components/TruncatedText.svelte';
+	import TruncatedText from '#lib/components/TruncatedText.svelte';
 
-	/** @type {{ diff: ReturnType<typeof import('$lib/utils/scanDiff.js').diffDirectional> }} */
+	/** @type {{ diff: ReturnType<typeof import('#lib/utils/scanDiff.js').diffDirectional> }} */
 	let { diff } = $props();
 
 	let showUnchanged = $state(false);

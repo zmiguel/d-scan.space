@@ -1,10 +1,10 @@
 <script>
-	import { formatUtcTimestamp } from '$lib/utils/time.js';
+	import { formatUtcTimestamp } from '#lib/utils/time.js';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { Timeline, Badge } from 'flowbite-svelte';
 	import { UsersGroupSolid, RocketSolid, WandMagicSparklesOutline } from 'flowbite-svelte-icons';
-	import HtmlTimelineItem from '$lib/components/HtmlTimelineItem.svelte';
+	import HtmlTimelineItem from '#lib/components/HtmlTimelineItem.svelte';
 
 	let { data } = $props();
 

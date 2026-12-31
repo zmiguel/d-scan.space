@@ -16,9 +16,8 @@ npm run format       # prettier --write
 npm test             # vitest run --coverage (does NOT load .env)
 ```
 
-**How `.env` is loaded.** Vite only feeds `.env` into SvelteKit's `$env/dynamic/private`;
-the database client, logger, ESI User-Agent and env validation read `process.env`. The npm
-scripts therefore start Node with `--env-file-if-exists=.env` (`dev`, `preview`, `prod`,
+**How `.env` is loaded.** The app and the worker read `process.env`, which Vite does not fill
+from `.env`. The npm scripts therefore start Node with `--env-file-if-exists=.env` (`dev`, `preview`, `prod`,
 `db:*`, and the worker's `start` with `../../.env`). This works the same on Windows,
 macOS and Linux, needs no dotenv dependency, and does nothing when the file is missing
 (CI, Docker). Variables already set in the environment (shell, Windows user/system
@@ -26,6 +25,10 @@ variables, CI) win over the file, so set `SKIP_MIGRATIONS=true` in the shell to 
 it for one run. Tests never load `.env`, so they cannot hit a real database. Starting
 `vite`/`node` directly instead of through npm skips the file. Leave `NODE_ENV` unset for
 `npm run dev`.
+
+**EVE SSO login in development.** `npm run dev` and `npm run preview` ignore `ORIGIN` and use
+the address in the browser. Register `http://localhost:5173/auth/callback/eveonline` (port 4173
+for preview) as the callback URL of your app in the CCP developer portal.
 
 ## Database
 
@@ -100,7 +103,6 @@ Scan/ESI tuning (`LOCAL_SCAN_MAX_LINES`, `DSCAN_ON_GRID_MAX_KM`, `ESI_MAX_CONCUR
 | `AUTH_SECRET`           | ``      | Signs/encrypts sessions             |
 | `AUTH_EVEONLINE_ID`     | ``      | OAuth client ID from CCP Dev Portal |
 | `AUTH_EVEONLINE_SECRET` | ``      | OAuth client secret                 |
-| `AUTH_TRUST_HOST`       | `true`  | Trust X-Forwarded-\* headers        |
 
 ### Logging / Identity
 

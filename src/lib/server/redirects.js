@@ -18,7 +18,8 @@ export function safeRedirectPath(value, fallback = '/') {
 
 	try {
 		const url = new URL(value, PLACEHOLDER_ORIGIN);
-		if (url.origin !== PLACEHOLDER_ORIGIN) {
+		// Dot segments can collapse into a protocol-relative path: `/.//evil.example`.
+		if (url.origin !== PLACEHOLDER_ORIGIN || url.pathname.startsWith('//')) {
 			return fallback;
 		}
 		return `${url.pathname}${url.search}${url.hash}`;

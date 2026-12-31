@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { withSpan } from '$lib/server/tracer.js';
-import { readScanForm, rejectionPayload, submitScan } from '$lib/server/scan-submission.js';
+import { withSpan } from '#lib/server/tracer.js';
+import { readScanForm, rejectionPayload, submitScan } from '#lib/server/scan-submission.js';
 
 /**
  * `/scan` has no page of its own (only the form actions). A plain visit goes to the

@@ -2,7 +2,8 @@
 	import '../app.css';
 	import { page } from '$app/state';
 	import { asset } from '$app/paths';
-	import { syncRybbitIdentity } from '$lib/utils/rybbit.js';
+	import EveLoginForm from '#lib/components/EveLoginForm.svelte';
+	import { syncRybbitIdentity } from '#lib/utils/rybbit.js';
 	import {
 		Navbar,
 		NavBrand,
@@ -99,7 +100,6 @@
 			{#if data?.session?.user}
 				<li>
 					<form id="add-character-form" method="POST" action="/signin" class="hidden">
-						<input type="hidden" name="providerId" value="eveonline" />
 						<input type="hidden" name="redirectTo" value={page.url.pathname} />
 					</form>
 					<form id="logout-form" method="POST" action="/signout" class="hidden">
@@ -211,32 +211,7 @@
 						bind:isOpen={loginMenuOpen}
 						class="z-30 w-64 p-2 [&>ul]:py-0"
 					>
-						<form method="POST" action="/signin">
-							<input type="hidden" name="providerId" value="eveonline" />
-							<input type="hidden" name="redirectTo" value={page.url.pathname} />
-							<button type="submit" class="w-full cursor-pointer">
-								<img
-									src={asset('/eve-sso-login-black-large.png')}
-									alt="Login with EVE Online"
-									class="hidden w-full sm:block dark:hidden"
-								/>
-								<img
-									src={asset('/eve-sso-login-white-large.png')}
-									alt="Login with EVE Online"
-									class="hidden w-full sm:dark:block"
-								/>
-								<img
-									src={asset('/eve-sso-login-black-small.png')}
-									alt="Login with EVE Online"
-									class="w-full sm:hidden dark:hidden"
-								/>
-								<img
-									src={asset('/eve-sso-login-white-small.png')}
-									alt="Login with EVE Online"
-									class="hidden w-full dark:block sm:dark:hidden"
-								/>
-							</button>
-						</form>
+						<EveLoginForm redirectTo={page.url.pathname} />
 					</Dropdown>
 				</li>
 			{/if}
@@ -276,7 +251,7 @@
 				imgClass="me-4 w-auto h-16"
 				href="https://www.eveonline.com/partners"
 				target="_blank"
-				src={asset('/PartnerBadge2.png')}
+				src={asset('PartnerBadge2.png')}
 				alt="Partner Link"
 			/>
 		</div>
