@@ -20,7 +20,8 @@ import {
 	addOrUpdateCharactersDB,
 	biomassCharacters,
 	claimCharactersForRefresh,
-	getCharactersByName
+	getCharactersByName,
+	updateCharactersLastSeen
 } from '../../../src/lib/database/characters.js';
 import {
 	createNewScan,
@@ -38,8 +39,12 @@ import {
 } from '../../../src/lib/database/stats.js';
 import {
 	applyCorporationAllianceChange,
-	claimCorporationsForRefresh
+	claimCorporationsForRefresh,
+	updateCorporationsLastSeen
 } from '../../../src/lib/database/corporations.js';
+import { updateAlliancesLastSeen } from '../../../src/lib/database/alliances.js';
+import { lockedInIdOrder } from '../../../src/lib/database/locking.js';
+import { characters } from '../../../src/lib/database/schema.js';
 import {
 	addOrUpdateCategoriesDB,
 	addOrUpdateGroupsDB,
@@ -434,6 +439,40 @@ describe('database (PGlite, all migrations applied)', () => {
 
 			expect((await claimCorporationsForRefresh(10)).map((c) => c.id)).toEqual([98000001]);
 			expect(await claimCorporationsForRefresh(10)).toEqual([]);
+		});
+	});
+
+	describe('last seen', () => {
+		it.each([
+			['characters', updateCharactersLastSeen],
+			['corporations', updateCorporationsLastSeen],
+			['alliances', updateAlliancesLastSeen]
+		])('updates only the given %s', async (name, updateLastSeen) => {
+			const table = sql.identifier(name);
+			const extra = sql.raw(
+				{ characters: 'corporation_id', corporations: 'ticker', alliances: 'ticker' }[name]
+			);
+			const value = name === 'characters' ? 98000001 : 'T';
+			await db.execute(sql`
+				INSERT INTO ${table} (id, name, ${extra}, last_seen) VALUES
+					(1, 'One', ${value}, '2020-01-01'),
+					(2, 'Two', ${value}, '2020-01-01'),
+					(3, 'Three', ${value}, '2020-01-01')
+			`);
+
+			await updateLastSeen([3, 1, null]);
+
+			const { rows } = await db.execute(
+				sql`SELECT id FROM ${table} WHERE id < 10 AND last_seen > '2021-01-01' ORDER BY id`
+			);
+			expect(rows.map((r) => r.id)).toEqual([1, 3]);
+		});
+
+		// PGlite has one connection, so the deadlock itself cannot be reproduced here.
+		it('locks rows in id order without blocking foreign key checks', () => {
+			expect(lockedInIdOrder(characters, [2, 1]).toSQL().sql).toMatch(
+				/order by "characters"\."id" for no key update$/
+			);
 		});
 	});
 

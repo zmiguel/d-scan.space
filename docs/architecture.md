@@ -57,7 +57,7 @@ Paste problems (empty, too large, unrecognized format with the first 10 offendin
 - `drizzle.config.js` always includes `public`, `auth`, `dev`, `preview`, `prod` (independent of `DB_ENV`)
 - All timestamps are `timestamptz` (UTC instants); `created_by` → `auth.user` is `ON DELETE SET NULL`
 - `characters.name` is not unique (biomassed characters keep their name); `getCharactersByName` returns one live row per name
-- Lists passed to `IN (...)` and multi-row upserts are chunked (`src/lib/database/batching.js`, Postgres 65,535 parameter limit); `toUpsertRows` leaves one row per id and orders them by id, so concurrent upserts lock rows in the same order and cannot deadlock
+- Lists passed to `IN (...)` and multi-row upserts are chunked (`src/lib/database/batching.js`, Postgres 65,535 parameter limit); `toUpsertRows` leaves one row per id and orders them by id, so concurrent upserts lock rows in the same order and cannot deadlock; bulk updates of characters, corporations and alliances do the same through `lockedInIdOrder` (`src/lib/database/locking.js`)
 - Group timeline / latest-scan queries return counters only (`getScanTimeline`, `getLatestScanIdInGroup`), never the scan `data`
 - `/stats` results are cached in memory for 60 s
 

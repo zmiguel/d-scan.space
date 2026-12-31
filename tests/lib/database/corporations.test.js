@@ -102,20 +102,6 @@ describe('database/corporations', () => {
 	});
 
 	describe('updateCorporationsLastSeen', () => {
-		it('should update last seen timestamp', async () => {
-			const ids = [1];
-
-			const mockUpdate = {
-				set: vi.fn().mockReturnThis(),
-				where: vi.fn().mockResolvedValue()
-			};
-			mockDb.update.mockReturnValue(mockUpdate);
-
-			await updateCorporationsLastSeen(ids);
-
-			expect(mockDb.update).toHaveBeenCalled();
-		});
-
 		it('should handle empty IDs gracefully', async () => {
 			await updateCorporationsLastSeen([]);
 			expect(mockDb.update).not.toHaveBeenCalled();

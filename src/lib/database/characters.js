@@ -7,6 +7,7 @@ import { DOOMHEIM_ID } from '../server/constants.js';
 import { withSpan } from '../server/tracer.js';
 import { characters, corporations, alliances } from './schema.js';
 import { UPSERT_CHUNK_SIZE, inChunks, toUpsertRows } from './batching.js';
+import { lockedInIdOrder } from './locking.js';
 import { claimDueRows } from './refresh.js';
 import { desc, eq, inArray, sql, and, isNull } from 'drizzle-orm';
 
@@ -116,7 +117,7 @@ export async function updateCharactersLastSeen(characterIDs) {
 			.set({
 				last_seen: sql`now()`
 			})
-			.where(inArray(characters.id, part))
+			.where(inArray(characters.id, lockedInIdOrder(characters, part)))
 			.then(() => [])
 	);
 }
@@ -151,7 +152,7 @@ export async function biomassCharacters(ids) {
 					updated_at: sql`now()`,
 					deleted_at: sql`now()`
 				})
-				.where(inArray(characters.id, part))
+				.where(inArray(characters.id, lockedInIdOrder(characters, part)))
 				.then(() => [])
 		);
 	});

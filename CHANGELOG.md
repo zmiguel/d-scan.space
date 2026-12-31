@@ -15,8 +15,8 @@ Notable changes to D-Scan Space. Work in progress is tracked in
 - A pilot whose ESI cache expired in the same second as the scan was left out of it.
 - A local scan could request the same corporation from ESI several times. It now requests
   each corporation and alliance once.
-- Scans and the updater could deadlock when they stored the same pilots, corporations or
-  alliances at the same time. Both now lock rows in id order.
+- Scans and the updater could deadlock when they updated the same pilots, corporations or
+  alliances at the same time. All bulk writes to them now lock rows in id order.
 - The system search treated `%` and `_` as wildcards.
 
 ### Changed
@@ -32,6 +32,8 @@ Notable changes to D-Scan Space. Work in progress is tracked in
 - `/metrics` still listens on all interfaces. The new Prometheus exporter would listen on
   localhost only, so the address is now set in the code. `OTEL_EXPORTER_PROMETHEUS_HOST`
   overrides it, as before. The other documented `OTEL_*` variables keep working.
+- Traces and metrics carry two more kinds of resource attributes, from OpenTelemetry 3: a
+  random `service.instance.id` per process start, and the operating system.
 - Internal: submitting a scan, resolving pilots, loading a scan for display, counting
   d-scan objects and the Local tab highlighting each have one module now. The tests for
   them run against an in-memory Postgres instead of mocked queries.

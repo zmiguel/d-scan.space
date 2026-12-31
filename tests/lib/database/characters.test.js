@@ -47,16 +47,6 @@ import {
 	biomassCharacters
 } from '../../../src/lib/database/characters.js';
 
-function mockUpdateChain() {
-	const chain = {
-		set: vi.fn().mockReturnThis(),
-		where: vi.fn().mockReturnThis(),
-		then: (resolve) => resolve()
-	};
-	mockDb.update.mockReturnValue(chain);
-	return chain;
-}
-
 describe('database/characters', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -114,21 +104,6 @@ describe('database/characters', () => {
 		it.each([[[]], [null], [undefined]])('writes nothing for %j', async (ids) => {
 			await biomassCharacters(ids);
 			expect(mockDb.update).not.toHaveBeenCalled();
-		});
-
-		it('moves characters to Doomheim, drops the alliance and marks them deleted', async () => {
-			const update = mockUpdateChain();
-
-			await biomassCharacters([1, 2]);
-
-			expect(update.set).toHaveBeenCalledTimes(1);
-			expect(update.set).toHaveBeenCalledWith(
-				expect.objectContaining({
-					corporation_id: 1000001,
-					alliance_id: null,
-					deleted_at: expect.anything()
-				})
-			);
 		});
 	});
 });

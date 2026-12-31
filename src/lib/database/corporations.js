@@ -6,6 +6,7 @@ import logger from '../logger.js';
 import { withSpan } from '../server/tracer.js';
 import { characters, corporations } from './schema.js';
 import { UPSERT_CHUNK_SIZE, inChunks, toUpsertRows } from './batching.js';
+import { lockedInIdOrder } from './locking.js';
 import { claimDueRows } from './refresh.js';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
@@ -139,7 +140,7 @@ export async function updateCorporationsLastSeen(corporationsIDs) {
 			.set({
 				last_seen: sql`now()`
 			})
-			.where(inArray(corporations.id, part))
+			.where(inArray(corporations.id, lockedInIdOrder(corporations, part)))
 			.then(() => [])
 	);
 }
