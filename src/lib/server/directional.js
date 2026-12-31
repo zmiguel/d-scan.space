@@ -1,12 +1,12 @@
 /**
  * File for all Directional Scan related functions
  */
-import logger from '../logger.js';
 import { withSpan } from './tracer.js';
 import { scanItemsCount, scanDuration } from './metrics.js';
 import { getTypeHierarchyMetadata, getSystemsByNames } from '../database/sde.js';
 import { DSCAN_ON_GRID_MAX_KM } from './constants.js';
 import { isOnGrid } from '../utils/distance.js';
+import { parseDirectionalLine } from '../utils/scan_type.js';
 
 const GRID_BUCKETS = {
 	ON: 'on_grid',
@@ -14,31 +14,28 @@ const GRID_BUCKETS = {
 };
 
 const UNKNOWN_LABEL = 'Unknown';
-const HIDDEN_CONTROL_PATTERN =
-	/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200D\u2060\uFEFF]/g; // eslint-disable-line no-control-regex
-
-const sanitizeDirectionalLine = (line) => line.replace(HIDDEN_CONTROL_PATTERN, '');
 
 /**
- * Parses raw directional scan data and aggregates it into a structured result.
- * @param {string|string[]} rawData - The raw scan data (string or array of strings).
+ * Counts the objects of a d-scan per category, group and type, on and off grid, and
+ * infers the system it was taken in.
+ * @param {string[]} lines normalized lines (see normalizeScanLines); others are ignored
  * @returns {Promise<Object>} The structured scan result.
  */
-export async function createNewDirectionalScan(rawData) {
+export async function createNewDirectionalScan(lines) {
 	return await withSpan('server.directional.create_new', async (span) => {
 		const startTime = Date.now();
-		const parsed = parseDirectionalLines(rawData);
+		const entries = lines.map(parseDirectionalLine).filter((entry) => entry !== null);
 		span.setAttributes({
 			'scan.type': 'directional',
-			'scan.raw_line_count': parsed.rawCount,
-			'scan.valid_line_count': parsed.entries.length
+			'scan.raw_line_count': lines.length,
+			'scan.valid_line_count': entries.length
 		});
 
-		if (parsed.entries.length === 0) {
+		if (entries.length === 0) {
 			return buildResult();
 		}
 
-		const uniqueTypeIds = Array.from(new Set(parsed.entries.map((entry) => entry.typeId)));
+		const uniqueTypeIds = Array.from(new Set(entries.map((entry) => entry.typeId)));
 		const metadataMap = await getTypeHierarchyMetadata(uniqueTypeIds);
 		const missingTypes = new Set();
 		const buckets = {
@@ -48,7 +45,7 @@ export async function createNewDirectionalScan(rawData) {
 		/** @type {Map<string, { name: string, score: number, celestial: number }>} */
 		const systemEvidence = new Map();
 
-		for (const entry of parsed.entries) {
+		for (const entry of entries) {
 			const metadata = metadataMap.get(entry.typeId);
 			if (!metadata) {
 				missingTypes.add(entry.typeId);
@@ -56,7 +53,7 @@ export async function createNewDirectionalScan(rawData) {
 
 			const resolvedMetadata = metadata ?? {
 				typeId: entry.typeId,
-				typeName: entry.typeName,
+				typeName: entry.typeName || UNKNOWN_LABEL,
 				mass: 0,
 				groupId: `unknown-group-${entry.typeId}`,
 				groupName: `${UNKNOWN_LABEL} Group`,
@@ -73,13 +70,12 @@ export async function createNewDirectionalScan(rawData) {
 
 			addSystemEvidence(systemEvidence, determineSystemEvidence(entry.name, categoryId, groupId));
 
-			const bucketKey = entry.isOnGrid ? GRID_BUCKETS.ON : GRID_BUCKETS.OFF;
-			const bucket = buckets[bucketKey];
-			accumulateEntry(bucket, entry, resolvedMetadata);
+			const onGrid = isOnGrid(entry.distance, DSCAN_ON_GRID_MAX_KM);
+			accumulateEntry(buckets[onGrid ? GRID_BUCKETS.ON : GRID_BUCKETS.OFF], resolvedMetadata);
 		}
 
 		const duration = Date.now() - startTime;
-		scanItemsCount.record(parsed.entries.length, { type: 'directional' });
+		scanItemsCount.record(entries.length, { type: 'directional' });
 		scanDuration.record(duration / 1000, { type: 'directional' });
 		// scans_processed_total is counted by the route once the scan is stored
 
@@ -108,85 +104,6 @@ export async function createNewDirectionalScan(rawData) {
 }
 
 /**
- * Parses the raw lines into structured entries.
- * @param {string|string[]} rawData
- * @returns {{rawCount: number, entries: Array<Object>}}
- */
-function parseDirectionalLines(rawData) {
-	const lines = normalizeLines(rawData);
-	if (lines.length === 0) {
-		return { rawCount: 0, entries: [] };
-	}
-
-	const entries = [];
-	let invalidLines = 0;
-
-	for (const line of lines) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-
-		const parts = trimmed.split('\t');
-		if (parts.length < 4) {
-			invalidLines++;
-			continue;
-		}
-
-		const typeIdRaw = parts[0];
-		const distanceRaw = parts[parts.length - 1];
-		const typeNameRaw = parts[parts.length - 2];
-		const nameRaw = parts.slice(1, -2).join(' ');
-		const typeId = Number(typeIdRaw);
-		// Same rule as detection (src/lib/utils/scan_type.js): positive integer type ids only.
-		if (!Number.isInteger(typeId) || typeId <= 0) {
-			invalidLines++;
-			continue;
-		}
-
-		entries.push({
-			typeId,
-			name: (nameRaw || '').trim() || UNKNOWN_LABEL,
-			typeName: (typeNameRaw || '').trim() || UNKNOWN_LABEL,
-			distance: distanceRaw.trim(),
-			isOnGrid: isOnGrid(distanceRaw, DSCAN_ON_GRID_MAX_KM)
-		});
-	}
-
-	if (invalidLines > 0) {
-		logger.warn({
-			msg: 'Directional scan lines skipped due to invalid format',
-			count: invalidLines,
-			totalLines: lines.length
-		});
-	}
-
-	return { rawCount: lines.length, entries };
-}
-
-/**
- * Normalizes input data into an array of strings.
- * @param {string|string[]} rawData
- * @returns {string[]}
- */
-function normalizeLines(rawData) {
-	if (Array.isArray(rawData)) {
-		return rawData.map((line) => {
-			if (typeof line === 'string') return sanitizeDirectionalLine(line);
-			if (line == null) return '';
-			return sanitizeDirectionalLine(String(line));
-		});
-	}
-
-	if (typeof rawData === 'string') {
-		return rawData
-			.replace(/\r/g, '')
-			.split('\n')
-			.map((line) => sanitizeDirectionalLine(line));
-	}
-
-	return [];
-}
-
-/**
  * Creates a new empty bucket structure.
  * @returns {Object}
  */
@@ -201,10 +118,9 @@ function createBucket() {
 /**
  * Accumulates a single entry into the bucket structure.
  * @param {Object} bucket
- * @param {Object} entry
  * @param {Object} metadata
  */
-function accumulateEntry(bucket, entry, metadata) {
+function accumulateEntry(bucket, metadata) {
 	const objectMass = metadata.mass || 0;
 	bucket.totalObjects += 1;
 	bucket.totalMass += objectMass;
@@ -319,7 +235,7 @@ const EVIDENCE_WEIGHT = {
  * @returns {{ name: string, weight: number, celestial: boolean } | null}
  */
 function determineSystemEvidence(name, categoryId, groupId) {
-	if (!name || name === UNKNOWN_LABEL) return null;
+	if (!name) return null;
 
 	let candidate = null;
 	let weight = 0;

@@ -71,10 +71,10 @@
 		<form method="POST" action="/scan?/create" use:enhance={handleSubmit}>
 			<!-- The one heading of the page doubles as the paste prompt (kept short on purpose). -->
 			<h1 class="mb-2 text-sm font-medium text-gray-900 dark:text-white">
-				<Label for="textarea-id"
-					>Paste <span class="text-primary-700 dark:text-primary-400">Local</span> or
-					<span class="text-primary-700 dark:text-primary-400">Directional Scan</span></Label
-				>
+				<Label for="textarea-id">
+					Paste <span class="text-primary-700 dark:text-primary-400">Local</span> or
+					<span class="text-primary-700 dark:text-primary-400">Directional Scan</span>
+				</Label>
 			</h1>
 			<Textarea
 				id="textarea-id"
@@ -87,17 +87,19 @@
 
 			<ScanSubmitError error={submitError} />
 
-			<Toggle class="mt-3 cursor-pointer text-sm sm:text-base" checked={false} name="is_public"
-				>Make this Scan public on the site.</Toggle
-			>
+			<Toggle class="mt-3 cursor-pointer text-sm sm:text-base" checked={false} name="is_public">
+				Make this Scan public on the site.
+			</Toggle>
 
 			<Button
 				class="mt-4 w-full cursor-pointer text-sm sm:text-base"
 				color="primary"
 				type="submit"
 				data-rybbit-event="scan_submit"
-				data-rybbit-prop-form="create">Process</Button
+				data-rybbit-prop-form="create"
 			>
+				Process
+			</Button>
 			<p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
 				EVE Online d-scan and local analyzer: copy the scan or local member list in game (Ctrl+A,
 				Ctrl+C) and paste it above to see ship classes, fleet roles, on/off grid, and the alliances

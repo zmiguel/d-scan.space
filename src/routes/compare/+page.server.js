@@ -45,10 +45,9 @@ export async function load(event) {
 				);
 			}
 
-			const fetchScan = async (id) => (await getScanByID(id))?.[0] ?? null;
 			const [scanA, scanB] = await Promise.all([
-				'scan' in refA ? fetchScan(refA.scan) : null,
-				'scan' in refB ? fetchScan(refB.scan) : null
+				'scan' in refA ? getScanByID(refA.scan) : null,
+				'scan' in refB ? getScanByID(refB.scan) : null
 			]);
 			if (('scan' in refA && !scanA) || ('scan' in refB && !scanB)) {
 				return fail('not_found', 'Scan not found. Check the link.');

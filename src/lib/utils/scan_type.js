@@ -49,15 +49,28 @@ const isLocalLine = (line) => {
 	return (spaces ? spaces.length : 0) <= 2;
 };
 
-const isDirectionalLine = (line) => {
+/**
+ * One d-scan line: type id, object name (may contain tabs), type name, distance.
+ * Used by detection and by the scan builder, so a line that is accepted is also counted.
+ * @param {string} line normalized line (see normalizeScanLines)
+ * @returns {{ typeId: number, name: string, typeName: string, distance: string } | null}
+ *   null when the line is not a d-scan line
+ */
+export function parseDirectionalLine(line) {
 	const parts = line.split('\t');
-	if (parts.length < 4) {
-		return false;
-	}
-	// Same rules as the parser in src/lib/server/directional.js.
+	if (parts.length < 4) return null;
 	const typeId = Number(parts[0]);
-	return Number.isInteger(typeId) && typeId > 0 && isDistanceColumn(parts[parts.length - 1]);
-};
+	const distance = parts[parts.length - 1].trim();
+	if (!Number.isInteger(typeId) || typeId <= 0 || !isDistanceColumn(distance)) return null;
+	return {
+		typeId,
+		name: parts.slice(1, -2).join(' ').trim(),
+		typeName: parts[parts.length - 2].trim(),
+		distance
+	};
+}
+
+const isDirectionalLine = (line) => parseDirectionalLine(line) !== null;
 
 const isFleetLine = (line) => {
 	if (!hasExactTabs(line, 6)) {

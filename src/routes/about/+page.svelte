@@ -20,8 +20,10 @@
 		If you have any questions about the functionality of this website, or if you have any
 		suggestions. Please reach out via the multiple channels available on the <a
 			href={resolve('/contact')}
-			class="text-primary-700 dark:text-primary-400">Contact</a
-		> page.
+			class="text-primary-700 dark:text-primary-400"
+		>
+			Contact
+		</a> page.
 	</p>
 	<p class="text-sm font-normal text-gray-700 sm:text-base dark:text-gray-400">Happy scanning!</p>
 </div>

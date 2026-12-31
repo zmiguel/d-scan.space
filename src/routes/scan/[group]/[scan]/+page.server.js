@@ -1,11 +1,6 @@
-import {
-	getScanByID,
-	getScanGroupByID,
-	getScanTimeline,
-	setScanGroupSystemIfOwnerAndUnset
-} from '$lib/database/scans.js';
+import { getScanGroupByID, setScanGroupSystemIfOwnerAndUnset } from '$lib/database/scans.js';
 import { getSystemByName } from '$lib/database/sde.js';
-import { findPairedScan } from '$lib/server/scan-pairing.js';
+import { getScanView } from '$lib/server/scan-view.js';
 import { withSpan } from '$lib/server/tracer.js';
 import { error, fail, redirect } from '@sveltejs/kit';
 
@@ -101,30 +96,19 @@ export async function load(event) {
 				'page.type': 'scan_detail'
 			});
 
-			const getScanResult = await withSpan(
-				'route.scan_detail.fetch_scan',
-				async () => {
-					return await getScanByID(scan);
-				},
-				{
-					'scan.id': scan,
-					'operation.type': 'read'
-				}
-			);
-
-			if (!getScanResult || getScanResult.length === 0) {
+			const view = await getScanView(scan);
+			if (!view) {
 				span.setAttributes({
 					'scan.found': false,
 					'response.status': 404
 				});
 				throw error(404, 'Scan not found');
 			}
-
-			const thisScan = getScanResult[0];
+			const { scan: thisScan, paired, timeline, local, directional } = view;
 
 			// A scan only belongs to one group. Opening it under another group id would mix
 			// that group's timeline/permissions with this scan, so send it to its real URL.
-			if (thisScan.group_id && thisScan.group_id !== group) {
+			if (thisScan.group_id !== group) {
 				span.setAttributes({
 					'scan.group_mismatch': true,
 					'response.status': 301
@@ -132,88 +116,30 @@ export async function load(event) {
 				redirect(301, `/scan/${thisScan.group_id}/${scan}`);
 			}
 
-			const [scanGroup, groupScans] = await withSpan(
-				'route.scan_detail.fetch_group_and_timeline',
-				async () => Promise.all([getScanGroupByID(group), getScanTimeline(group)]),
-				{
-					'scan.group_id': group,
-					'operation.type': 'read'
-				}
-			);
-
-			if (!scanGroup) {
-				span.setAttributes({
-					'scan.found': false,
-					'response.status': 404
-				});
-				throw error(404, 'Scan group not found');
-			}
-
-			let priorOppositeScan = findPairedScan(groupScans, thisScan);
-
-			if (priorOppositeScan) {
-				const priorScanResult = await withSpan(
-					'route.scan_detail.fetch_prior_scan',
-					async () => {
-						return await getScanByID(priorOppositeScan.id);
-					},
-					{
-						'scan.id': priorOppositeScan.id,
-						'operation.type': 'read'
-					}
-				);
-
-				if (priorScanResult && priorScanResult[0]) {
-					priorOppositeScan = priorScanResult[0];
-				} else {
-					priorOppositeScan = null;
-				}
-			}
-
-			const localScan =
-				thisScan.scan_type === 'local'
-					? thisScan
-					: priorOppositeScan?.scan_type === 'local'
-						? priorOppositeScan
-						: null;
-
-			const directionalScan =
-				thisScan.scan_type === 'directional'
-					? thisScan
-					: priorOppositeScan?.scan_type === 'directional'
-						? priorOppositeScan
-						: null;
-
 			span.setAttributes({
 				'scan.found': true,
 				'scan.type': thisScan.scan_type,
-				'scan.group_size': groupScans.length,
-				'scan.has_local': !!localScan,
-				'scan.has_directional': !!directionalScan,
 				'user.id': userId ?? 'anonymous'
 			});
 
-			const canEditSystem = !scanGroup.system && !!userId && scanGroup.created_by === userId;
-			const canUpdateScan = !scanGroup.created_by || scanGroup.created_by === userId;
+			const owner = thisScan.group_created_by;
 
 			return {
 				system: thisScan.system,
-				isPublic: Boolean(scanGroup.public),
-				canEditSystem,
-				canUpdateScan,
+				isPublic: thisScan.public,
+				canEditSystem: !thisScan.system && !!userId && owner === userId,
+				canUpdateScan: !owner || owner === userId,
 				created_at: thisScan.created_at,
-				local: localScan ? localScan.data : null,
-				directional: directionalScan ? directionalScan.data : null,
-				related: groupScans,
-				// The other scan type shown alongside this one (latest earlier scan of the
-				// other type in the group), so the page can say how old that data is.
-				pairedScan: priorOppositeScan
-					? {
-							id: priorOppositeScan.id,
-							scan_type: priorOppositeScan.scan_type,
-							created_at: priorOppositeScan.created_at
-						}
-					: null,
+				local,
+				directional,
+				related: timeline,
+				// The other scan type shown alongside this one, so the page can say how old
+				// that data is.
+				pairedScan: paired && {
+					id: paired.id,
+					scan_type: paired.scan_type,
+					created_at: paired.created_at
+				},
 				params: {
 					group: group,
 					scan: scan

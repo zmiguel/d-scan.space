@@ -37,6 +37,8 @@
 	{label} data from
 	<a
 		href={resolve(`/scan/${group}/${paired.id}`)}
-		class="text-primary-600 hover:underline dark:text-primary-400">{timestamp}</a
-	>, {age} before this scan.
+		class="text-primary-600 hover:underline dark:text-primary-400"
+	>
+		{timestamp}
+	</a>, {age} before this scan.
 </Popover>

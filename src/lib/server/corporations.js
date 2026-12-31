@@ -1,9 +1,14 @@
 /**
  *  Functions related to corporations
  */
-import { addOrUpdateCorporationsDB, getCorporationsByID } from '../database/corporations.js';
+import {
+	addOrUpdateCorporationsDB,
+	applyCorporationAllianceChange,
+	getCorporationsByID
+} from '../database/corporations.js';
 import { getAlliancesByID } from '../database/alliances.js';
 import { addOrUpdateAlliances } from './alliances.js';
+import { isStale } from '../database/refresh.js';
 import { withSpan } from './tracer.js';
 import logger from '../logger.js';
 import { fetchGET } from './wrappers.js';
@@ -51,9 +56,7 @@ export async function addOrUpdateCorporations(data) {
 		const missingCorporations = data.filter((id) => !corporationsInDB.some((a) => a.id === id));
 
 		// find outdated corporations
-		const outdatedCorporations = corporationsInDB.filter(
-			(a) => new Date(a.updated_at).getTime() < Date.now() - 86400 * 1000 // 24 hours
-		);
+		const outdatedCorporations = corporationsInDB.filter(isStale);
 
 		// combine missing and outdated corporations
 		const corporationsToFetch = [...missingCorporations, ...outdatedCorporations.map((a) => a.id)];
@@ -63,7 +66,7 @@ export async function addOrUpdateCorporations(data) {
 		}
 
 		const corporationData = await idsToCorporations(corporationsToFetch);
-		const { corporations: stored } = await storeCorporations(corporationData.filter(Boolean));
+		const { corporations: stored } = await storeCorporations(corporationData);
 
 		span.setAttributes({
 			'scan.corporations.missing': missingCorporations.length,
@@ -81,30 +84,39 @@ export async function addOrUpdateCorporations(data) {
  * joined/left an alliance). If an alliance cannot be fetched, the corporation is kept
  * without it rather than failing the whole batch on the foreign key; the next refresh
  * fills it in.
+ *
+ * Members of a corporation whose alliance changed are moved with it, except when the new
+ * alliance could not be fetched (that would wrongly clear theirs).
  * @param {any[]} corporationData ESI corporation objects with `id`
- * @returns {Promise<{ corporations: any[], allianceUnavailable: Set<number> }>} the stored
- *   corporations, and the ids stored without their (unfetchable) alliance
+ * @returns {Promise<{ corporations: any[], allianceChanges: number }>}
  */
 export async function storeCorporations(corporationData) {
-	const allianceUnavailable = new Set();
-	if (corporationData.length === 0) return { corporations: [], allianceUnavailable };
+	if (corporationData.length === 0) return { corporations: [], allianceChanges: 0 };
 
 	const corpAllianceIDs = [
 		...new Set(corporationData.map((c) => c.alliance_id).filter((id) => id != null))
 	];
 	await addOrUpdateAlliances(corpAllianceIDs);
 	const storedAlliances = new Set((await getAlliancesByID(corpAllianceIDs)).map((a) => a.id));
+	const previous = new Map(
+		(await getCorporationsByID(corporationData.map((c) => c.id))).map((c) => [c.id, c.alliance_id])
+	);
+
+	let allianceChanges = 0;
 	for (const corporation of corporationData) {
-		if (corporation.alliance_id != null && !storedAlliances.has(corporation.alliance_id)) {
+		const allianceId = corporation.alliance_id ?? null;
+		if (allianceId !== null && !storedAlliances.has(allianceId)) {
 			logger.warn(
-				{ corporationId: corporation.id, allianceId: corporation.alliance_id },
+				{ corporationId: corporation.id, allianceId },
 				'Storing corporation without its alliance (alliance could not be fetched)'
 			);
 			corporation.alliance_id = null;
-			allianceUnavailable.add(corporation.id);
+		} else if (previous.has(corporation.id) && previous.get(corporation.id) !== allianceId) {
+			await applyCorporationAllianceChange(corporation.id, allianceId);
+			allianceChanges++;
 		}
 	}
 
 	await addOrUpdateCorporationsDB(corporationData);
-	return { corporations: corporationData, allianceUnavailable };
+	return { corporations: corporationData, allianceChanges };
 }

@@ -1,4 +1,5 @@
 import { db } from './client.js';
+import { escapeLikePattern } from './like.js';
 import { withSpan } from '../server/tracer.js';
 import { sde, systems, invCategories, invGroups, invTypes } from './schema.js';
 import { desc, eq, sql, inArray } from 'drizzle-orm';
@@ -96,26 +97,6 @@ export async function addOrUpdateSystemsDB(data) {
 		span.addEvent('All batches completed successfully', {
 			totalSystemsProcessed: data.length
 		});
-	});
-}
-
-/**
- * Updates the last_seen timestamp for a list of system IDs.
- * @param {number[]} systemIds
- */
-export async function updateSystemsLastSeen(systemIds) {
-	if (!systemIds || systemIds.length === 0) {
-		return;
-	}
-
-	await withSpan('database.sde.update_systems_last_seen', async (span) => {
-		span.setAttributes({ 'systems.ids.length': systemIds.length });
-		await db
-			.update(systems)
-			.set({
-				last_seen: sql`now()`
-			})
-			.where(inArray(systems.id, systemIds));
 	});
 }
 
@@ -462,7 +443,7 @@ export async function searchSystemsByName(query, limit = 10) {
 				secStatus: systems.sec_status
 			})
 			.from(systems)
-			.where(sql`${systems.name} ILIKE ${`${trimmed}%`}`)
+			.where(sql`${systems.name} ILIKE ${`${escapeLikePattern(trimmed)}%`} ESCAPE '\\'`)
 			.orderBy(systems.name)
 			.limit(boundedLimit);
 	});

@@ -3,7 +3,8 @@
  */
 import { db } from './client.js';
 import { alliances } from './schema.js';
-import { UPSERT_CHUNK_SIZE, inChunks, uniqueBy } from './batching.js';
+import { UPSERT_CHUNK_SIZE, inChunks, toUpsertRows } from './batching.js';
+import { lockedInIdOrder } from './locking.js';
 import { claimDueRows } from './refresh.js';
 import logger from '../logger.js';
 import { withSpan } from '../server/tracer.js';
@@ -35,13 +36,12 @@ export async function addOrUpdateAlliancesDB(data) {
 			return;
 		}
 
-		const values = uniqueBy(
+		const values = toUpsertRows(
 			data.map((alliance) => ({
 				id: alliance.id,
 				name: alliance.name,
 				ticker: alliance.ticker
-			})),
-			(row) => row.id
+			}))
 		);
 
 		span.setAttributes({
@@ -80,7 +80,7 @@ export async function updateAlliancesLastSeen(allianceIDs) {
 			.set({
 				last_seen: sql`now()`
 			})
-			.where(inArray(alliances.id, part))
+			.where(inArray(alliances.id, lockedInIdOrder(alliances, part)))
 			.then(() => [])
 	);
 }

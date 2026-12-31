@@ -3,6 +3,7 @@
  * and d-scan ship composition. Built as an SVG string here; og-render.js rasterizes it.
  */
 import { buildGroupStats } from '../utils/directional.js';
+import { countAlliances, topAlliances } from '../utils/local.js';
 import { summarizeShips } from '../utils/shipClasses.js';
 import { systemSecurityBand } from '../utils/secStatus.js';
 import { formatUtcTimestamp } from '../utils/time.js';
@@ -11,7 +12,7 @@ export const OG_WIDTH = 1200;
 export const OG_HEIGHT = 630;
 
 // Tailwind palette values of the ship class colours (shipClasses.js uses class names).
-const CLASS_HEX = {
+export const CLASS_HEX = {
 	'bg-red-600': '#dc2626',
 	'bg-orange-500': '#f97316',
 	'bg-yellow-400': '#facc15',
@@ -53,18 +54,17 @@ function list(x, y, width, rows) {
 
 function localColumn(x, width, local) {
 	if (!local) return text(x, 330, 'No local scan', { size: 28, fill: '#6b7280' });
-	const top = [...(local.alliances ?? [])]
-		.filter((alliance) => alliance?.name)
-		.sort((a, b) => (b.character_count ?? 0) - (a.character_count ?? 0))
-		.slice(0, 4)
-		.map((alliance) => [alliance.name, count(alliance.character_count)]);
+	const top = topAlliances(local, 4).map((alliance) => [
+		alliance.name,
+		count(alliance.character_count)
+	]);
 	return (
 		text(x, 290, 'LOCAL', { size: 22, weight: 700, fill: '#9ca3af' }) +
 		text(x, 350, `${count(local.total_pilots)} pilots`, { size: 52, weight: 700 }) +
 		text(
 			x,
 			392,
-			`${count(local.total_corporations)} corps · ${count(local.total_alliances)} alliances`,
+			`${count(local.total_corporations)} corps · ${count(countAlliances(local))} alliances`,
 			{ size: 26, fill: '#9ca3af' }
 		) +
 		list(x, 450, width, top)
@@ -81,7 +81,7 @@ function directionalColumn(x, width, directional) {
 	let offset = 0;
 	for (const shipClass of ships.classes) {
 		const segment = (shipClass.total / ships.total) * width;
-		bar += `<rect x="${(x + offset).toFixed(1)}" y="372" width="${Math.max(segment - 2, 1).toFixed(1)}" height="22" fill="${CLASS_HEX[shipClass.color] ?? '#6b7280'}"/>`;
+		bar += `<rect x="${(x + offset).toFixed(1)}" y="372" width="${Math.max(segment - 2, 1).toFixed(1)}" height="22" fill="${CLASS_HEX[shipClass.color]}"/>`;
 		offset += segment;
 	}
 	const top = [...ships.classes]

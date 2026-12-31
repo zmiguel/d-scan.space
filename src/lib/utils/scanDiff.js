@@ -3,7 +3,7 @@
  * stored scan `data`; the server computes the diff so the browser never receives two full
  * scans.
  */
-import { buildGroupStats, collectAllLeaves } from './directional.js';
+import { buildGroupStats, buildTypeStats } from './directional.js';
 import { buildInterestingItems } from './interesting_items.js';
 import { summarizeObjects, summarizeShips } from './shipClasses.js';
 
@@ -70,42 +70,19 @@ function gridMoved(before, after) {
 		: 0;
 }
 
-/** Per-type on/off counts of a directional scan. */
-function typeCounts(data) {
-	const types = new Map();
-	for (const [section, side] of [
-		[data?.on_grid, 'on'],
-		[data?.off_grid, 'off']
-	]) {
-		for (const leaf of collectAllLeaves(section)) {
-			const entry = types.get(leaf.id) ?? {
-				id: leaf.id,
-				name: leaf.name,
-				group: leaf.group,
-				category: leaf.category,
-				on: 0,
-				off: 0,
-				total: 0
-			};
-			entry[side] += leaf.count;
-			entry.total += leaf.count;
-			types.set(leaf.id, entry);
-		}
-	}
-	return [...types.values()];
-}
-
 /**
  * @param {any} before directional scan data (`{ on_grid, off_grid }`), the older scan
  * @param {any} after directional scan data, the newer scan
  */
 export function diffDirectional(before, after) {
+	const typesBefore = buildTypeStats(before?.on_grid, before?.off_grid);
+	const typesAfter = buildTypeStats(after?.on_grid, after?.off_grid);
 	const groupsBefore = buildGroupStats(before?.on_grid, before?.off_grid);
 	const groupsAfter = buildGroupStats(after?.on_grid, after?.off_grid);
 
 	const types = mergeCounts(
-		typeCounts(before),
-		typeCounts(after),
+		typesBefore,
+		typesAfter,
 		(t) => t.id,
 		(t) => ({
 			id: t.id,
@@ -157,8 +134,8 @@ export function diffDirectional(before, after) {
 	const total = (list) => list.reduce((sum, t) => sum + t.total, 0);
 	return {
 		totals: {
-			before: total(typeCounts(before)),
-			after: total(typeCounts(after)),
+			before: total(typesBefore),
+			after: total(typesAfter),
 			shipsBefore: shipsBefore.total,
 			shipsAfter: shipsAfter.total
 		},

@@ -1,554 +1,292 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+/**
+ * Submitting a scan through the form actions, from pasted text to stored rows. Real
+ * database modules (PGlite); only ESI is faked.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sql } from 'drizzle-orm';
 
-const {
-	mockSpan,
-	mockBuildScanFromSubmission,
-	mockCreateNewScan,
-	mockGetScanGroupByID,
-	mockUpdateScan,
-	mockMetricsAdd,
-	getNextId,
-	resetIds
-} = vi.hoisted(() => {
-	let idCounter = 0;
+vi.mock('../../src/lib/database/client.js', async () =>
+	(await import('../helpers/pglite.js')).createTestClient()
+);
+vi.mock('../../src/lib/server/wrappers.js', () => ({ fetchGET: vi.fn(), fetchPOST: vi.fn() }));
 
-	return {
-		mockSpan: {
-			setAttributes: vi.fn(),
-			setStatus: vi.fn(),
-			addEvent: vi.fn()
-		},
-		mockBuildScanFromSubmission: vi.fn(),
-		mockCreateNewScan: vi.fn(),
-		mockGetScanGroupByID: vi.fn(),
-		mockUpdateScan: vi.fn(),
-		mockMetricsAdd: vi.fn(),
-		getNextId: () => `id-${++idCounter}`,
-		resetIds: () => {
-			idCounter = 0;
-		}
-	};
-});
+import { closeDb, db } from '../../src/lib/database/client.js';
+import { fetchGET, fetchPOST } from '../../src/lib/server/wrappers.js';
+import { LOCAL_SCAN_MAX_LINES } from '../../src/lib/server/constants.js';
+import { scansProcessedCounter } from '../../src/lib/server/metrics.js';
+import { _clearUnresolvableNames } from '../../src/lib/server/unresolved-names.js';
+import { actions, load } from '../../src/routes/scan/+page.server.js';
+import { fakeEsi } from '../helpers/esi.js';
+import { resetData } from '../helpers/pglite.js';
 
-vi.mock('../../src/lib/server/ids.js', () => ({
-	newScanGroupId: () => `group-${getNextId()}`,
-	newScanId: () => `scan-${getNextId()}`
-}));
-
-// Same shapes as SvelteKit: error()/redirect() throw, fail() returns an ActionFailure.
-vi.mock('@sveltejs/kit', () => ({
-	error: (status, message) => {
-		throw { status, body: { message } };
-	},
-	redirect: (status, location) => {
-		throw { status, location };
-	},
-	fail: (status, data) => ({ status, data })
-}));
-
-vi.mock('../../src/lib/server/tracer.js', () => ({
-	withSpan: vi.fn((name, fn) => fn(mockSpan))
-}));
-
-// The real rejectionPayload is used; its module's scan builders are stubbed out.
-vi.mock('../../src/lib/server/local.js', () => ({ createNewLocalScan: vi.fn() }));
-vi.mock('../../src/lib/server/directional.js', () => ({ createNewDirectionalScan: vi.fn() }));
-
-vi.mock('../../src/lib/server/scan-submission.js', async (importOriginal) => ({
-	...(await importOriginal()),
-	buildScanFromSubmission: mockBuildScanFromSubmission
-}));
-
-vi.mock('../../src/lib/database/scans.js', () => ({
-	createNewScan: mockCreateNewScan,
-	getScanGroupByID: mockGetScanGroupByID,
-	updateScan: mockUpdateScan
-}));
-
-vi.mock('../../src/lib/server/metrics', () => ({
-	scansProcessedCounter: { add: mockMetricsAdd }
-}));
-
-vi.mock('../../src/lib/logger', () => ({
-	default: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() }
-}));
-
-import { actions } from '../../src/routes/scan/+page.server.js';
-
-function buildEvent(formDataValues, session = null) {
-	const formData = new FormData();
-	for (const [key, value] of Object.entries(formDataValues)) {
-		if (value === true) {
-			formData.set(key, 'on');
-		} else if (value !== undefined && value !== null) {
-			formData.set(key, String(value));
-		}
-	}
-	return {
-		request: { formData: async () => formData },
-		locals: { auth: vi.fn().mockResolvedValue(session) }
-	};
-}
-
-/** Runs an action and returns what it threw (redirect/error) or returned (fail). */
-async function run(action, event) {
-	try {
-		return { returned: await action(event) };
-	} catch (thrown) {
-		return { thrown };
-	}
-}
-
-const localBuilt = { ok: true, type: 'local', result: { total_pilots: 2 }, lineCount: 2 };
-
-function directionalBuilt(system) {
-	return {
-		ok: true,
-		type: 'directional',
-		result: { system, on_grid: { total_objects: 1 }, off_grid: { total_objects: 0 } },
-		lineCount: 1
-	};
-}
-
-const unknownFormat = {
-	ok: false,
-	status: 400,
-	reason: 'unknown_format',
-	message: 'Unrecognized scan format: 1 of 2 lines do not look like a local scan.',
-	failedLines: [{ line_number: 2, line: 'garbage' }],
-	failedLineCount: 1
-};
+const LOCAL = 'Pilot One\r\nPilot Two';
+const JITA = '45041\tJita - Star\tSun G5\t5 AU\n587\tMy ship\tRifter\t10 km';
+const AMARR = '45041\tAmarr - Star\tSun G5\t5 AU';
+const NO_SYSTEM = '587\tMy ship\tRifter\t10 km';
 
 const owner = { user: { id: 'user-1', name: 'Account' }, eve: { characterName: 'Main Pilot' } };
+const other = { user: { id: 'user-2', name: 'Other' } };
 
-describe('routes/scan/+page.server.js', () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		resetIds();
-		mockBuildScanFromSubmission.mockResolvedValue(localBuilt);
-		mockGetScanGroupByID.mockResolvedValue({ id: 'group-1', created_by: null, system: null });
-		mockCreateNewScan.mockResolvedValue(undefined);
-		mockUpdateScan.mockResolvedValue(undefined);
+/** Runs an action and returns what it threw (redirect/error) or returned (fail). */
+async function submit(action, fields, session = null) {
+	const formData = new FormData();
+	for (const [key, value] of Object.entries(fields)) formData.set(key, value);
+	const event = {
+		request: new Request('http://localhost/scan', { method: 'POST', body: formData }),
+		locals: { auth: async () => session }
+	};
+	try {
+		return await actions[action](event);
+	} catch (thrown) {
+		return thrown;
+	}
+}
+
+const scans = async () =>
+	(
+		await db.execute(sql`
+			SELECT s.id, s.group_id, s.scan_type, s.data, s.raw_data, s.created_by,
+				g.public, g.system, g.created_by AS group_owner
+			FROM dev.scans s JOIN dev.scan_groups g ON g.id = s.group_id
+			ORDER BY s.created_at, s.id
+		`)
+	).rows;
+
+/** Scans counted in `scans_processed_total` (without a meter all counters share one object). */
+const counted = () => scansProcessedCounter.add.mock.calls.filter(([, labels]) => 'type' in labels);
+
+async function insertGroup(id, { system = null, createdBy = null, isPublic = false } = {}) {
+	await db.execute(sql`
+		INSERT INTO dev.scan_groups (id, public, system, created_by)
+		VALUES (${id}, ${isPublic}, ${system && JSON.stringify(system)}, ${createdBy})
+	`);
+}
+
+beforeAll(async () => {
+	await db.execute(sql`INSERT INTO inv_categories (id, name) VALUES (2, 'Celestial'), (6, 'Ship')`);
+	await db.execute(
+		sql`INSERT INTO inv_groups (id, name, category_id) VALUES (6, 'Sun', 2), (25, 'Frigate', 6)`
+	);
+	await db.execute(
+		sql`INSERT INTO inv_types (id, name, group_id) VALUES (45041, 'Sun G5', 6), (587, 'Rifter', 25)`
+	);
+	await db.execute(sql`
+		INSERT INTO systems (id, name, constellation, region, sec_status) VALUES
+			(30000142, 'Jita', 'Kimotoro', 'The Forge', 0.9459),
+			(30002187, 'Amarr', 'Throne Worlds', 'Domain', 1)
+	`);
+});
+
+beforeEach(async () => {
+	vi.resetAllMocks();
+	vi.spyOn(scansProcessedCounter, 'add');
+	_clearUnresolvableNames();
+	await resetData(db);
+	await db.execute(sql`INSERT INTO auth."user" (id, name) VALUES ('user-1', 'A'), ('user-2', 'B')`);
+	const pilot = (name) => ({ name, corporation_id: 98000001, alliance_id: 99000001 });
+	fakeEsi(
+		{ fetchGET, fetchPOST },
+		{ characters: { 1: pilot('Pilot One'), 2: pilot('Pilot Two') } }
+	);
+});
+afterEach(() => vi.restoreAllMocks());
+afterAll(() => closeDb());
+
+it('sends plain visits to the paste form', () => {
+	const visit = (method) => () =>
+		load({ request: new Request('http://localhost/scan', { method }) });
+
+	expect(visit('GET')).toThrow(expect.objectContaining({ status: 301, location: '/' }));
+	expect(visit('POST')).toThrow(expect.objectContaining({ status: 303, location: '/' }));
+});
+
+describe('create', () => {
+	it('stores a public local scan of the logged-in user and redirects to it', async () => {
+		const result = await submit('create', { scan_content: LOCAL, is_public: 'on' }, owner);
+
+		const [scan] = await scans();
+		expect(scan).toMatchObject({
+			scan_type: 'local',
+			raw_data: LOCAL,
+			created_by: 'user-1',
+			group_owner: 'user-1',
+			public: true,
+			system: null
+		});
+		expect(scan.data).toMatchObject({ total_pilots: 2, total_corporations: 1, total_alliances: 1 });
+		expect(result).toMatchObject({ status: 303, location: `/scan/${scan.group_id}/${scan.id}` });
+		expect(counted()).toEqual([[1, { type: 'local', public: 'true' }]]);
 	});
 
-	describe('create', () => {
+	it('stores an anonymous private d-scan with the system it was taken in', async () => {
+		await submit('create', { scan_content: JITA });
+
+		const [scan] = await scans();
+		expect(scan).toMatchObject({
+			scan_type: 'directional',
+			created_by: null,
+			group_owner: null,
+			public: false,
+			system: { id: 30000142, name: 'Jita', region: 'The Forge', security: 0.9459 }
+		});
+		expect(scan.data.on_grid.total_objects).toBe(1);
+		expect(scan.data.off_grid.total_objects).toBe(1);
+		expect(counted()).toEqual([[1, { type: 'directional', public: 'false' }]]);
+	});
+
+	describe('rejects a paste without storing it', () => {
+		const lines = (count) => Array.from({ length: count }, (_, i) => `Name ${i}`).join('\n');
+
 		it.each([
-			[400, unknownFormat],
-			[413, { ok: false, status: 413, reason: 'too_many_lines', message: 'Too many lines.' }],
-			[422, { ok: false, status: 422, reason: 'unsupported_type', message: 'Unsupported.' }],
-			[418, { ok: false, status: 418, reason: 'no_valid_characters', message: 'Teapot.' }]
-		])('returns fail(%i) with the form payload and stores nothing', async (status, rejection) => {
-			mockBuildScanFromSubmission.mockResolvedValue(rejection);
-
-			const { returned, thrown } = await run(
-				actions.create,
-				buildEvent({ scan_content: 'Pilot\ngarbage' })
-			);
-
-			expect(thrown).toBeUndefined();
-			expect(returned).toEqual({
-				status,
-				data: {
-					message: rejection.message,
-					failedLines: rejection.failedLines ?? [],
-					failedLineCount: rejection.failedLineCount ?? 0
-				}
-			});
-			expect(mockCreateNewScan).not.toHaveBeenCalled();
-			expect(mockMetricsAdd).not.toHaveBeenCalled();
-		});
-
-		it('hands the raw form value to the submission builder', async () => {
-			const event = buildEvent({ scan_content: 'Pilot One\r\nPilot Two' });
-
-			await run(actions.create, event);
-
-			expect(mockBuildScanFromSubmission).toHaveBeenCalledWith(
-				'Pilot One\r\nPilot Two',
-				mockSpan,
-				event
-			);
-		});
-
-		it('passes a missing scan_content as null to the builder', async () => {
-			await run(actions.create, buildEvent({}));
-
-			expect(mockBuildScanFromSubmission.mock.calls[0][0]).toBeNull();
-		});
-
-		it('stores a public scan for the logged-in user and redirects to it', async () => {
-			const { thrown } = await run(
-				actions.create,
-				buildEvent({ scan_content: 'Pilot One\nPilot Two', is_public: true }, owner)
-			);
-
-			expect(mockCreateNewScan).toHaveBeenCalledTimes(1);
-			expect(mockCreateNewScan).toHaveBeenCalledWith({
-				scanGroupId: 'group-id-1',
-				scanId: 'scan-id-2',
-				is_public: true,
-				type: 'local',
-				data: localBuilt.result,
-				raw_data: 'Pilot One\nPilot Two',
-				created_by: 'user-1',
-				primary_character_name: 'Main Pilot'
-			});
-			expect(thrown).toEqual({ status: 303, location: '/scan/group-id-1/scan-id-2' });
-		});
-
-		it('stores an anonymous private scan when not logged in and is_public is absent', async () => {
-			await run(actions.create, buildEvent({ scan_content: 'Pilot' }));
-
-			expect(mockCreateNewScan).toHaveBeenCalledWith(
+			['no content field', {}, 400, /No scan content/],
+			['a file instead of text', { scan_content: new Blob(['Pilot One']) }, 400, /No scan content/],
+			['only invisible characters', { scan_content: ' \n\u200B\uFEFF\n' }, 400, /No scan content/],
+			['an unsupported scan type', { scan_content: 'ABC-123\ta\tb\tc\td\te' }, 422, /probe/],
+			['unknown pilots only', { scan_content: 'Nobody Here' }, 418, /none of the names/],
+			[
+				'more names than allowed',
+				{ scan_content: lines(LOCAL_SCAN_MAX_LINES + 1) },
+				413,
+				/12,001 names; the maximum is 12,000/
+			]
+		])('%s', async (_label, fields, status, message) => {
+			expect(await submit('create', fields)).toEqual(
 				expect.objectContaining({
-					is_public: false,
-					created_by: null,
-					primary_character_name: null
+					status,
+					data: { message: expect.stringMatching(message), failedLines: [], failedLineCount: 0 }
 				})
 			);
+			expect(await scans()).toEqual([]);
+			expect(counted()).toEqual([]);
 		});
 
-		it('falls back to the account name when no EVE character is linked', async () => {
-			await run(
-				actions.create,
-				buildEvent({ scan_content: 'Pilot' }, { user: { id: 'user-2', name: 'Fallback' } })
-			);
+		it('mixed content, naming the offending lines', async () => {
+			const result = await submit('create', { scan_content: `${NO_SYSTEM}\ngarbage\n${AMARR}` });
 
-			expect(mockCreateNewScan).toHaveBeenCalledWith(
-				expect.objectContaining({ created_by: 'user-2', primary_character_name: 'Fallback' })
-			);
-		});
-
-		it.each([
-			['local', localBuilt, true, 'true'],
-			['directional', directionalBuilt(null), false, 'false']
-		])(
-			'counts a stored %s scan once with type and public labels',
-			async (type, built, isPublic, label) => {
-				mockBuildScanFromSubmission.mockResolvedValue(built);
-
-				await run(
-					actions.create,
-					buildEvent({ scan_content: 'x', is_public: isPublic || undefined })
-				);
-
-				expect(mockMetricsAdd).toHaveBeenCalledTimes(1);
-				expect(mockMetricsAdd).toHaveBeenCalledWith(1, { type, public: label });
-			}
-		);
-
-		it('answers 500 when persistence fails and does not count the scan', async () => {
-			mockCreateNewScan.mockRejectedValue(new Error('db down'));
-
-			const { thrown } = await run(actions.create, buildEvent({ scan_content: 'Pilot' }));
-
-			expect(thrown).toEqual({ status: 500, body: { message: 'Failed to store scan data' } });
-			expect(mockMetricsAdd).not.toHaveBeenCalled();
-		});
-
-		it('propagates unexpected builder errors', async () => {
-			mockBuildScanFromSubmission.mockRejectedValue(new Error('ESI exploded'));
-
-			const { thrown } = await run(actions.create, buildEvent({ scan_content: 'Pilot' }));
-
-			expect(thrown).toBeInstanceOf(Error);
-			expect(thrown.message).toBe('ESI exploded');
-			expect(mockCreateNewScan).not.toHaveBeenCalled();
+			expect(result).toMatchObject({
+				status: 400,
+				data: { failedLines: [{ line_number: 2, line: 'garbage' }], failedLineCount: 1 }
+			});
+			expect(result.data.message).toContain('1 of 3 lines do not look like a directional scan');
 		});
 	});
 
-	describe('update', () => {
-		describe('group validation happens before any scan processing', () => {
-			it.each([
-				['missing', {}],
-				['empty', { scan_group: '' }]
-			])('rejects a %s scan_group with 400', async (_label, group) => {
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'Pilot', ...group })
-				);
+	it('accepts a local scan of exactly the maximum size, not counting blank lines', async () => {
+		const names = Array.from({ length: LOCAL_SCAN_MAX_LINES }, (_, i) => `Name ${i}`);
 
-				expect(thrown).toEqual({ status: 400, body: { message: 'No scan group provided' } });
-				expect(mockGetScanGroupByID).not.toHaveBeenCalled();
-				expect(mockBuildScanFromSubmission).not.toHaveBeenCalled();
-			});
+		const result = await submit('create', { scan_content: `${names.join('\n')}\n\n \n` });
 
-			it('rejects an unknown scan_group with 404', async () => {
-				mockGetScanGroupByID.mockResolvedValue(null);
+		expect(result.status).toBe(418); // past the size check: none of the names exist
+	});
 
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'Pilot', scan_group: 'missing' })
-				);
+	it('does not limit the number of d-scan lines', async () => {
+		const paste = Array(LOCAL_SCAN_MAX_LINES + 1)
+			.fill(NO_SYSTEM)
+			.join('\n');
 
-				expect(mockGetScanGroupByID).toHaveBeenCalledWith('missing');
-				expect(thrown).toEqual({ status: 404, body: { message: 'Scan group not found' } });
-				expect(mockBuildScanFromSubmission).not.toHaveBeenCalled();
-			});
+		expect(await submit('create', { scan_content: paste })).toMatchObject({ status: 303 });
+	});
 
-			it('rejects an unknown group with 404 even when the paste is invalid', async () => {
-				mockGetScanGroupByID.mockResolvedValue(null);
-				mockBuildScanFromSubmission.mockResolvedValue(unknownFormat);
+	it('answers 500 when the scan cannot be stored and does not count it', async () => {
+		vi.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('db down'));
 
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'garbage', scan_group: 'missing' })
-				);
-
-				expect(thrown).toMatchObject({ status: 404 });
-			});
-
-			it.each([
-				['an anonymous visitor', null],
-				['a different user', { user: { id: 'intruder' } }]
-			])('rejects %s appending to an owned group with 403', async (_label, session) => {
-				mockGetScanGroupByID.mockResolvedValue({ id: 'group-1', created_by: 'user-1' });
-
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'Pilot', scan_group: 'group-1' }, session)
-				);
-
-				expect(thrown).toEqual({ status: 403, body: { message: 'Forbidden' } });
-				expect(mockBuildScanFromSubmission).not.toHaveBeenCalled();
-				expect(mockUpdateScan).not.toHaveBeenCalled();
-			});
+		expect(await submit('create', { scan_content: NO_SYSTEM })).toMatchObject({
+			status: 500,
+			body: { message: 'Failed to store scan data' }
 		});
+		expect(counted()).toEqual([]);
+	});
 
-		it('lets the owner append to their group', async () => {
-			mockGetScanGroupByID.mockResolvedValue({ id: 'group-1', created_by: 'user-1', system: null });
+	it('does not turn unexpected errors into a rejection', async () => {
+		fetchPOST.mockRejectedValue(new Error('ESI exploded'));
 
-			const { thrown } = await run(
-				actions.update,
-				buildEvent({ scan_content: 'Pilot', scan_group: 'group-1' }, owner)
+		expect(await submit('create', { scan_content: LOCAL })).toEqual(new Error('ESI exploded'));
+	});
+});
+
+describe('update', () => {
+	describe('checks the group before any ESI work', () => {
+		it.each([
+			['a missing group', {}, null, 400, 'No scan group provided'],
+			['an empty group', { scan_group: '' }, null, 400, 'No scan group provided'],
+			['an unknown group', { scan_group: 'missing' }, null, 404, 'Scan group not found'],
+			["a visitor on someone's group", { scan_group: 'owned' }, null, 403, 'Forbidden'],
+			["another user on someone's group", { scan_group: 'owned' }, other, 403, 'Forbidden']
+		])('refuses %s', async (_label, fields, session, status, message) => {
+			await insertGroup('owned', { createdBy: 'user-1' });
+
+			const result = await submit('update', { scan_content: LOCAL, ...fields }, session);
+
+			expect(result).toMatchObject({ status, body: { message } });
+			expect(fetchPOST).not.toHaveBeenCalled();
+			expect(await scans()).toEqual([]);
+		});
+	});
+
+	it.each([
+		['the owner to their group', 'user-1', owner],
+		['anyone to a group created while logged out', null, other]
+	])('appends a scan of %s', async (_label, createdBy, session) => {
+		await insertGroup('group', { createdBy, isPublic: true });
+
+		const result = await submit('update', { scan_content: LOCAL, scan_group: 'group' }, session);
+
+		const [scan] = await scans();
+		expect(scan).toMatchObject({ group_id: 'group', created_by: session.user.id, public: true });
+		expect(result).toMatchObject({ status: 303, location: `/scan/group/${scan.id}` });
+		expect(counted()).toEqual([[1, { type: 'local', public: 'false' }]]);
+	});
+
+	it('returns paste problems to the form', async () => {
+		await insertGroup('group');
+
+		const result = await submit('update', { scan_content: 'a\tb', scan_group: 'group' });
+
+		expect(result).toMatchObject({ status: 400, data: { failedLineCount: 1 } });
+		expect(await scans()).toEqual([]);
+	});
+
+	describe('system of the group', () => {
+		const appendTo = async (system, content, session = null) => {
+			await insertGroup('group', { system, isPublic: true });
+			const result = await submit(
+				'update',
+				{ scan_content: content, scan_group: 'group' },
+				session
 			);
+			expect(result.status).toBe(303);
+			return (await scans())[0];
+		};
 
-			expect(mockUpdateScan).toHaveBeenCalledWith({
-				scanGroupId: 'group-1',
-				scanId: 'scan-id-1',
-				type: 'local',
-				data: localBuilt.result,
-				raw_data: 'Pilot',
-				created_by: 'user-1',
-				primary_character_name: 'Main Pilot'
+		it('is set by the first d-scan that reveals one', async () => {
+			expect(await appendTo(null, JITA)).toMatchObject({
+				group_id: 'group',
+				system: { name: 'Jita' }
 			});
-			expect(thrown).toEqual({ status: 303, location: '/scan/group-1/scan-id-1' });
 		});
 
-		it('lets anyone append to an anonymous (created_by NULL) group', async () => {
-			const { thrown } = await run(
-				actions.update,
-				buildEvent({ scan_content: 'Pilot', scan_group: 'group-1' }, { user: { id: 'other' } })
-			);
-
-			expect(mockUpdateScan).toHaveBeenCalledTimes(1);
-			expect(thrown).toEqual({ status: 303, location: '/scan/group-1/scan-id-1' });
+		it.each([
+			['the same id', { id: 30000142, name: 'Renamed' }, JITA],
+			['the same id as text', { id: '30000142', name: 'Jita' }, JITA],
+			['the same name without an id', { id: null, name: ' jita ' }, JITA],
+			['no system in the d-scan', { id: 30000142, name: 'Jita' }, NO_SYSTEM],
+			['a local scan', { id: 30000142, name: 'Jita' }, LOCAL]
+		])('keeps the scan in the group: %s', async (_label, system, content) => {
+			expect(await appendTo(system, content)).toMatchObject({ group_id: 'group', system });
 		});
 
-		it('returns fail() with the rejection payload and stores nothing', async () => {
-			mockBuildScanFromSubmission.mockResolvedValue(unknownFormat);
+		it.each([
+			['another id', { id: 30000142, name: 'Jita' }],
+			['another name without an id', { id: null, name: 'Jita' }],
+			['nothing to compare', { name: '' }]
+		])('starts a new private group: %s', async (_label, system) => {
+			const scan = await appendTo(system, AMARR, owner);
 
-			const { returned, thrown } = await run(
-				actions.update,
-				buildEvent({ scan_content: 'Pilot\ngarbage', scan_group: 'group-1' })
-			);
-
-			expect(thrown).toBeUndefined();
-			expect(returned).toEqual({
-				status: 400,
-				data: {
-					message: unknownFormat.message,
-					failedLines: unknownFormat.failedLines,
-					failedLineCount: 1
-				}
-			});
-			expect(mockUpdateScan).not.toHaveBeenCalled();
-			expect(mockCreateNewScan).not.toHaveBeenCalled();
-			expect(mockMetricsAdd).not.toHaveBeenCalled();
-		});
-
-		it('answers 500 when persistence fails and does not count the scan', async () => {
-			mockUpdateScan.mockRejectedValue(new Error('db down'));
-
-			const { thrown } = await run(
-				actions.update,
-				buildEvent({ scan_content: 'Pilot', scan_group: 'group-1' })
-			);
-
-			expect(thrown).toEqual({ status: 500, body: { message: 'Failed to store scan data' } });
-			expect(mockMetricsAdd).not.toHaveBeenCalled();
-		});
-
-		it('counts an appended scan once as non-public with its type', async () => {
-			mockBuildScanFromSubmission.mockResolvedValue(directionalBuilt(null));
-
-			await run(actions.update, buildEvent({ scan_content: 'x', scan_group: 'group-1' }));
-
-			expect(mockMetricsAdd).toHaveBeenCalledTimes(1);
-			expect(mockMetricsAdd).toHaveBeenCalledWith(1, { type: 'directional', public: 'false' });
-		});
-
-		describe('directional system of the group', () => {
-			const jita = { id: 30000142, name: 'Jita' };
-
-			it('starts a new private group when the d-scan is from a different system', async () => {
-				mockGetScanGroupByID.mockResolvedValue({ id: 'group-1', created_by: null, system: jita });
-				mockBuildScanFromSubmission.mockResolvedValue(
-					directionalBuilt({ id: 30002187, name: 'Amarr' })
-				);
-
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'x', scan_group: 'group-1' }, owner)
-				);
-
-				expect(mockUpdateScan).not.toHaveBeenCalled();
-				expect(mockCreateNewScan).toHaveBeenCalledWith(
-					expect.objectContaining({
-						scanGroupId: 'group-id-2',
-						scanId: 'scan-id-1',
-						is_public: false,
-						type: 'directional',
-						created_by: 'user-1'
-					})
-				);
-				expect(thrown).toEqual({ status: 303, location: '/scan/group-id-2/scan-id-1' });
-				expect(mockMetricsAdd).toHaveBeenCalledTimes(1);
-				expect(mockMetricsAdd).toHaveBeenCalledWith(1, { type: 'directional', public: 'false' });
-			});
-
-			it('answers 500 when storing the new group fails', async () => {
-				mockGetScanGroupByID.mockResolvedValue({ id: 'group-1', created_by: null, system: jita });
-				mockBuildScanFromSubmission.mockResolvedValue(
-					directionalBuilt({ id: 30002187, name: 'Amarr' })
-				);
-				mockCreateNewScan.mockRejectedValue(new Error('db down'));
-
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'x', scan_group: 'group-1' })
-				);
-
-				expect(thrown).toMatchObject({ status: 500 });
-				expect(mockMetricsAdd).not.toHaveBeenCalled();
-			});
-
-			it.each([
-				['the same id', { id: 30000142, name: 'Renamed' }],
-				['the same id as a string', { id: '30000142', name: 'Jita' }],
-				['the same name ignoring case/space when ids are absent', { name: '  jita ' }]
-			])('appends to the group for %s', async (_label, inferred) => {
-				mockGetScanGroupByID.mockResolvedValue({
-					id: 'group-1',
-					created_by: null,
-					system: inferred.id === undefined ? { name: 'Jita' } : jita
-				});
-				mockBuildScanFromSubmission.mockResolvedValue(directionalBuilt(inferred));
-
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'x', scan_group: 'group-1' })
-				);
-
-				expect(mockCreateNewScan).not.toHaveBeenCalled();
-				expect(mockUpdateScan).toHaveBeenCalledWith(
-					expect.objectContaining({ scanGroupId: 'group-1' })
-				);
-				expect(thrown).toEqual({ status: 303, location: '/scan/group-1/scan-id-1' });
-			});
-
-			it('starts a new group when the systems have no comparable id or name', async () => {
-				mockGetScanGroupByID.mockResolvedValue({
-					id: 'group-1',
-					created_by: null,
-					system: { name: '' }
-				});
-				mockBuildScanFromSubmission.mockResolvedValue(directionalBuilt({ name: 'Jita' }));
-
-				await run(actions.update, buildEvent({ scan_content: 'x', scan_group: 'group-1' }));
-
-				expect(mockUpdateScan).not.toHaveBeenCalled();
-				expect(mockCreateNewScan).toHaveBeenCalledWith(
-					expect.objectContaining({ scanGroupId: 'group-id-2', is_public: false })
-				);
-			});
-
-			it.each([
-				['the group has no system yet', null, { id: 30002187, name: 'Amarr' }],
-				['no system was inferred from the d-scan', jita, null]
-			])('appends to the group when %s', async (_label, groupSystem, inferred) => {
-				mockGetScanGroupByID.mockResolvedValue({
-					id: 'group-1',
-					created_by: null,
-					system: groupSystem
-				});
-				mockBuildScanFromSubmission.mockResolvedValue(directionalBuilt(inferred));
-
-				await run(actions.update, buildEvent({ scan_content: 'x', scan_group: 'group-1' }));
-
-				expect(mockCreateNewScan).not.toHaveBeenCalled();
-				expect(mockUpdateScan).toHaveBeenCalledWith(
-					expect.objectContaining({ scanGroupId: 'group-1', type: 'directional' })
-				);
-			});
-
-			it('compares names, not null ids: a different system starts a new private group', async () => {
-				mockGetScanGroupByID.mockResolvedValue({
-					id: 'group-1',
-					created_by: null,
-					system: { id: null, name: 'Jita' }
-				});
-				mockBuildScanFromSubmission.mockResolvedValue(
-					directionalBuilt({ id: null, name: 'Amarr' })
-				);
-
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'x', scan_group: 'group-1' })
-				);
-
-				expect(mockUpdateScan).not.toHaveBeenCalled();
-				expect(mockCreateNewScan).toHaveBeenCalledWith(
-					expect.objectContaining({ scanGroupId: 'group-id-2', is_public: false })
-				);
-				expect(thrown).toEqual({ status: 303, location: '/scan/group-id-2/scan-id-1' });
-			});
-
-			it('compares names, not null ids: the same system appends to the group', async () => {
-				mockGetScanGroupByID.mockResolvedValue({
-					id: 'group-1',
-					created_by: null,
-					system: { id: null, name: 'Jita' }
-				});
-				mockBuildScanFromSubmission.mockResolvedValue(
-					directionalBuilt({ id: null, name: ' jita ' })
-				);
-
-				const { thrown } = await run(
-					actions.update,
-					buildEvent({ scan_content: 'x', scan_group: 'group-1' })
-				);
-
-				expect(mockCreateNewScan).not.toHaveBeenCalled();
-				expect(mockUpdateScan).toHaveBeenCalledWith(
-					expect.objectContaining({ scanGroupId: 'group-1' })
-				);
-				expect(thrown).toEqual({ status: 303, location: '/scan/group-1/scan-id-1' });
-			});
-
-			it('never splits groups for local scans, whatever the group system', async () => {
-				mockGetScanGroupByID.mockResolvedValue({ id: 'group-1', created_by: null, system: jita });
-				mockBuildScanFromSubmission.mockResolvedValue({
-					...localBuilt,
-					result: { ...localBuilt.result, system: { id: 1, name: 'Elsewhere' } }
-				});
-
-				await run(actions.update, buildEvent({ scan_content: 'x', scan_group: 'group-1' }));
-
-				expect(mockCreateNewScan).not.toHaveBeenCalled();
-				expect(mockUpdateScan).toHaveBeenCalledWith(
-					expect.objectContaining({ scanGroupId: 'group-1', type: 'local' })
-				);
+			expect(scan.group_id).not.toBe('group');
+			expect(scan).toMatchObject({
+				public: false,
+				group_owner: 'user-1',
+				system: { name: 'Amarr' }
 			});
 		});
 	});

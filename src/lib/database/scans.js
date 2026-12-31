@@ -5,22 +5,27 @@ import { db } from '$lib/database/client';
 import { scans, scanGroups } from '../database/schema';
 import { eq, desc, and, isNull, sql } from 'drizzle-orm';
 import { withSpan } from '$lib/server/tracer';
+import { escapeLikePattern } from './like.js';
 
+/** One scan with its group's system, visibility and owner, or null. @param {string} id */
 export async function getScanByID(id) {
 	return await withSpan('database.scans.get_by_id', async (span) => {
 		span.setAttributes({ 'db.scan_id': id });
-		return db
+		const rows = await db
 			.select({
 				id: scans.id,
 				group_id: scans.group_id,
 				scan_type: scans.scan_type,
 				created_at: scans.created_at,
 				data: scans.data,
-				system: scanGroups.system
+				system: scanGroups.system,
+				public: scanGroups.public,
+				group_created_by: scanGroups.created_by
 			})
 			.from(scans)
-			.leftJoin(scanGroups, eq(scanGroups.id, scans.group_id))
+			.innerJoin(scanGroups, eq(scanGroups.id, scans.group_id))
 			.where(eq(scans.id, id));
+		return rows[0] ?? null;
 	});
 }
 
@@ -155,11 +160,6 @@ export async function updateScan(data) {
 
 /** Fixed page size of the public and personal scan lists. */
 export const SCAN_LIST_PAGE_SIZE = 50;
-
-/** Escapes LIKE/ILIKE wildcards so user input only ever matches literally. */
-export function escapeLikePattern(value) {
-	return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
 
 /**
  * WHERE conditions shared by the scan lists.

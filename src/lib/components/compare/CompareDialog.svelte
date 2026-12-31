@@ -78,9 +78,9 @@
 								: 'hover:bg-gray-100 dark:hover:bg-gray-700'
 						]}
 					>
-						<span class="text-gray-900 tabular-nums dark:text-white"
-							>{formatUtcTimestamp(scan.created_at)}</span
-						>
+						<span class="text-gray-900 tabular-nums dark:text-white">
+							{formatUtcTimestamp(scan.created_at)}
+						</span>
 						<span class="text-xs text-gray-500 dark:text-gray-400">{relativeLabel(scan)}</span>
 					</button>
 				</li>

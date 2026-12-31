@@ -8,6 +8,7 @@
 import { db } from '$lib/database/client';
 import { withSpan } from '$lib/server/tracer';
 import { characters, corporations, alliances, scans, scanGroups } from '../database/schema';
+import { SHIP_CATEGORY_ID } from '../utils/directional.js';
 import { eq, sql } from 'drizzle-orm';
 
 const count = (condition) =>
@@ -172,7 +173,7 @@ export async function getScanHighlights() {
 					CROSS JOIN LATERAL json_array_elements(coalesce(side.value->'objects', '[]'::json)) AS category
 					CROSS JOIN LATERAL json_array_elements(category->'objects') AS ship_group
 					WHERE ${recentAll} AND ${scans.scan_type} = 'directional'
-						AND category->>'id' = '6'
+						AND category->>'id' = ${String(SHIP_CATEGORY_ID)}
 					GROUP BY 1, 2, 3`),
 				rows(sql`
 					SELECT

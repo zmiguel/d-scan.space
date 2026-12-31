@@ -21,13 +21,8 @@ vi.mock('../../../src/lib/database/sde.js', () => ({
 	getSystemsByNames: vi.fn()
 }));
 
-vi.mock('../../../src/lib/logger.js', () => ({
-	default: {
-		warn: vi.fn()
-	}
-}));
-
 import { createNewDirectionalScan } from '../../../src/lib/server/directional.js';
+import { normalizeScanLines } from '../../../src/lib/utils/scan_type.js';
 import { getTypeHierarchyMetadata, getSystemsByNames } from '../../../src/lib/database/sde.js';
 import { DSCAN_ON_GRID_MAX_KM } from '../../../src/lib/server/constants.js';
 
@@ -142,44 +137,26 @@ describe('directional', () => {
 		expect(result.system).toBeUndefined();
 	});
 
-	it('skips lines with an invalid format', async () => {
-		const result = await createNewDirectionalScan(
-			['invalid line', '587\tName\tRifter\t10 km', '12abc\tName\tRifter\t10 km'].join('\n')
-		);
-
-		expect(result.on_grid.total_objects).toBe(1);
-		expect(result.off_grid.total_objects).toBe(0);
-	});
-
 	it('parses lines whose object name contains tabs', async () => {
-		const result = await createNewDirectionalScan('587\ther\tto the der\tRifter\t33 km');
+		const result = await createNewDirectionalScan(['587\ther\tto the der\tRifter\t33 km']);
 
 		expect(result.on_grid.total_objects).toBe(1);
 		expect(result.on_grid.objects[0].objects[0].objects[0].name).toBe('Rifter');
 	});
 
-	it('skips lines whose type id is not a positive integer', async () => {
-		const { default: logger } = await import('../../../src/lib/logger.js');
-
-		const result = await createNewDirectionalScan([
-			'587\tA\tRifter\t10 km',
-			'1.5\tB\tRifter\t10 km',
-			'0\tC\tRifter\t10 km'
-		]);
-
-		expect(result.on_grid.total_objects).toBe(1);
-		expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ count: 2, totalLines: 3 }));
-	});
-
 	it('removes U+2060 word joiners from object names', async () => {
-		const result = await createNewDirectionalScan(line('astrahus', 'Ji\u2060ta - Market'));
+		const result = await createNewDirectionalScan(
+			normalizeScanLines(line('astrahus', 'Ji\u2060ta - Market'))
+		);
 
 		// the cleaned name "Jita" resolves; "Ji\u2060ta" would not match any system
 		expect(result.system?.name).toBe('Jita');
 	});
 
 	it('strips hidden control characters without breaking tab parsing', async () => {
-		const result = await createNewDirectionalScan('\u200B587\ther\u0007\tRifter\t33 km\r\n');
+		const result = await createNewDirectionalScan(
+			normalizeScanLines('\u200B587\ther\u0007\tRifter\t33 km\r\n')
+		);
 
 		expect(result.on_grid.total_objects).toBe(1);
 		expect(result.on_grid.objects[0].objects[0].objects[0].name).toBe('Rifter');
@@ -200,18 +177,11 @@ describe('directional', () => {
 			expect(result.on_grid.total_objects).toBe(3);
 			expect(result.off_grid.total_objects).toBe(3);
 		});
-
-		it('treats unknown distance units as off grid', async () => {
-			const result = await createNewDirectionalScan(line('rifter', 'A', '10 lightyears'));
-
-			expect(result.on_grid.total_objects).toBe(0);
-			expect(result.off_grid.total_objects).toBe(1);
-		});
 	});
 
 	describe('system inference', () => {
 		it('returns the full system details of the inferred system', async () => {
-			const result = await createNewDirectionalScan(line('sun', 'Jita - Star'));
+			const result = await createNewDirectionalScan([line('sun', 'Jita - Star')]);
 
 			expect(result.system).toEqual({
 				id: 30000142,
@@ -248,7 +218,7 @@ describe('directional', () => {
 				['belt', 'Jita VII - Asteroid Belt 1'],
 				['npcStation', 'Jita IV - Moon 4 - Caldari Navy Assembly Plant']
 			]) {
-				const result = await createNewDirectionalScan(line(type, name));
+				const result = await createNewDirectionalScan([line(type, name)]);
 				expect(result.system?.name, name).toBe('Jita');
 			}
 		});
@@ -302,7 +272,7 @@ describe('directional', () => {
 		});
 
 		it('resolves lower-cased names to the canonical system name', async () => {
-			const result = await createNewDirectionalScan(line('sun', 'jita - Star'));
+			const result = await createNewDirectionalScan([line('sun', 'jita - Star')]);
 
 			expect(result.system).toMatchObject({ id: 30000142, name: 'Jita' });
 		});
@@ -333,9 +303,9 @@ describe('directional', () => {
 		});
 
 		it('takes the source side of an Ansiblex name', async () => {
-			const result = await createNewDirectionalScan(
+			const result = await createNewDirectionalScan([
 				line('ansiblex', '1DQ1-A » Perimeter - Bridge')
-			);
+			]);
 
 			expect(result.system.name).toBe('1DQ1-A');
 		});
@@ -350,7 +320,9 @@ describe('directional', () => {
 		});
 
 		it('ignores objects without a name', async () => {
-			const result = await createNewDirectionalScan(`${TYPES.astrahus.typeId}\t\tAstrahus\t10 km`);
+			const result = await createNewDirectionalScan([
+				`${TYPES.astrahus.typeId}\t\tAstrahus\t10 km`
+			]);
 
 			expect(result.on_grid.total_objects).toBe(1);
 			expect(result.system).toBeUndefined();
@@ -358,36 +330,22 @@ describe('directional', () => {
 	});
 
 	describe('edge cases', () => {
-		it('returns empty buckets for empty or non-string input', async () => {
-			for (const input of ['', 123, ['', '   ', null]]) {
-				const result = await createNewDirectionalScan(input);
-				expect(result.on_grid.total_objects).toBe(0);
-				expect(result.off_grid.total_objects).toBe(0);
-				expect(result.system).toBeUndefined();
-			}
+		it('returns empty buckets when no line is a d-scan line', async () => {
+			const result = await createNewDirectionalScan(['123\tItem', 'abc\tItem\tType\t10 km']);
+
+			expect(result.on_grid.total_objects).toBe(0);
+			expect(result.off_grid.total_objects).toBe(0);
+			expect(result.system).toBeUndefined();
 		});
 
 		it('keeps objects with unknown type metadata under an unknown category', async () => {
 			getTypeHierarchyMetadata.mockResolvedValue(new Map());
 
-			const result = await createNewDirectionalScan('12345\tItem\tType\t10 km');
+			const result = await createNewDirectionalScan(['12345\tItem\tType\t10 km']);
 
 			expect(result.on_grid.total_objects).toBe(1);
 			expect(result.on_grid.objects[0].name).toBe('Unknown Category');
 			expect(result.on_grid.objects[0].objects[0].objects[0].name).toBe('Type');
-		});
-
-		it('skips non-directional entries in a mixed array', async () => {
-			const result = await createNewDirectionalScan([
-				'587\tItem\tRifter\t10 km',
-				'123\tItem',
-				'abc\tItem\tType\t10 km',
-				123,
-				null,
-				undefined
-			]);
-
-			expect(result.on_grid.total_objects).toBe(1);
 		});
 	});
 

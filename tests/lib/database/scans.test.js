@@ -42,7 +42,6 @@ vi.mock('../../../src/lib/database/schema.js', () => ({
 }));
 
 import {
-	getScanByID,
 	createNewScan,
 	updateScan,
 	getScanGroupByID,
@@ -52,25 +51,6 @@ import {
 describe('scans', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-	});
-
-	describe('getScanByID', () => {
-		it('should fetch scan by ID', async () => {
-			const mockSelect = {
-				from: vi.fn().mockReturnThis(),
-				leftJoin: vi.fn().mockReturnThis(),
-				where: vi.fn().mockResolvedValue([{ id: 1 }])
-			};
-			mockDb.select.mockReturnValue(mockSelect);
-
-			const result = await getScanByID(1);
-
-			expect(mockDb.select).toHaveBeenCalled();
-			expect(mockSelect.from).toHaveBeenCalled();
-			expect(mockSelect.leftJoin).toHaveBeenCalled();
-			expect(mockSelect.where).toHaveBeenCalled();
-			expect(result).toEqual([{ id: 1 }]);
-		});
 	});
 
 	describe('createNewScan', () => {

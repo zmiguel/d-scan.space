@@ -3,6 +3,7 @@
  */
 import { getAlliancesByID, addOrUpdateAlliancesDB } from '../database/alliances.js';
 import logger from '../logger.js';
+import { isStale } from '../database/refresh.js';
 import { withSpan } from './tracer.js';
 import { fetchGET } from './wrappers.js';
 
@@ -49,9 +50,7 @@ export async function addOrUpdateAlliances(data) {
 		const missingAlliances = data.filter((id) => !alliancesInDB.some((a) => a.id === id));
 
 		// find outdated alliances
-		const outdatedAlliances = alliancesInDB.filter(
-			(a) => new Date(a.updated_at).getTime() < Date.now() - 86400 * 1000
-		);
+		const outdatedAlliances = alliancesInDB.filter(isStale);
 
 		// combine missing and outdated alliances
 		const alliancesToFetch = [...missingAlliances, ...outdatedAlliances.map((a) => a.id)];

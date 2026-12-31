@@ -27,10 +27,9 @@
 		{#if series.length > 1}
 			<div class="flex gap-3 text-xs text-gray-600 dark:text-gray-400">
 				{#each series as s (s.key)}
-					<span class="flex items-center gap-1"
-						><span class={['h-2.5 w-2.5 rounded-sm', s.color]} aria-hidden="true"
-						></span>{s.label}</span
-					>
+					<span class="flex items-center gap-1">
+						<span class={['h-2.5 w-2.5 rounded-sm', s.color]} aria-hidden="true"></span>{s.label}
+					</span>
 				{/each}
 			</div>
 		{/if}
@@ -55,8 +54,10 @@
 							'pointer-events-none absolute bottom-full z-10 mb-1 hidden rounded bg-gray-900 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block',
 							i < data.length / 2 ? 'left-0' : 'right-0'
 						]}
-						aria-hidden="true">{describe(entry, totals[i])}</span
+						aria-hidden="true"
 					>
+						{describe(entry, totals[i])}
+					</span>
 				</div>
 			{/each}
 		</div>
@@ -64,8 +65,10 @@
 			{#each ticks as tick (tick)}
 				<span
 					class="absolute -translate-x-1/2 whitespace-nowrap"
-					style:left="{((tick + 0.5) / data.length) * 100}%">{label(data[tick])}</span
+					style:left="{((tick + 0.5) / data.length) * 100}%"
 				>
+					{label(data[tick])}
+				</span>
 			{/each}
 		</div>
 	{/if}

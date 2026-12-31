@@ -104,7 +104,6 @@ import {
 	addOrUpdateTypesDB,
 	getTypeHierarchyMetadata,
 	getSystemByName,
-	updateSystemsLastSeen,
 	searchSystemsByName
 } from '../../../src/lib/database/sde.js';
 
@@ -188,27 +187,6 @@ describe('sde', () => {
 
 			expect(mockDb.insert).toHaveBeenCalledTimes(1);
 			expect(mockDb.onConflictDoUpdate).toHaveBeenCalled();
-		});
-	});
-
-	describe('updateSystemsLastSeen', () => {
-		it('should do nothing if systemIds is empty', async () => {
-			await updateSystemsLastSeen([]);
-			expect(mockDb.update).not.toHaveBeenCalled();
-		});
-
-		it('should update last_seen for given systems', async () => {
-			const systemIds = [1, 2, 3];
-			// Mock inArray to return a dummy value or just ensure it's called
-			await updateSystemsLastSeen(systemIds);
-
-			expect(mockDb.update).toHaveBeenCalled();
-			expect(mockDb.set).toHaveBeenCalledWith(
-				expect.objectContaining({
-					last_seen: expect.anything()
-				})
-			);
-			expect(mockDb.where).toHaveBeenCalled();
 		});
 	});
 

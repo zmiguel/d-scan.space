@@ -1,271 +1,179 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+/**
+ * Local scans from names to the stored-scan tree, with real database modules (PGlite).
+ * Only ESI is faked.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sql } from 'drizzle-orm';
 
-// Mock dependencies
-const mockSpan = {
-	setAttributes: vi.fn(),
-	setStatus: vi.fn(),
-	addEvent: vi.fn()
-};
+vi.mock('../../../src/lib/database/client.js', async () =>
+	(await import('../../helpers/pglite.js')).createTestClient()
+);
+vi.mock('../../../src/lib/server/wrappers.js', () => ({ fetchGET: vi.fn(), fetchPOST: vi.fn() }));
 
-vi.mock('../../../src/lib/server/tracer.js', () => ({
-	withSpan: vi.fn((name, fn) => fn(mockSpan))
-}));
-
-vi.mock('../../../src/lib/server/metrics.js', () => ({
-	cacheHitCounter: { add: vi.fn() },
-	cacheMissCounter: { add: vi.fn() },
-	scanItemsCount: { record: vi.fn() },
-	scanDuration: { record: vi.fn() },
-	scansProcessedCounter: { add: vi.fn() }
-}));
-
-vi.mock('../../../src/lib/database/characters.js', () => ({
-	getCharactersByName: vi.fn(),
-	updateCharactersLastSeen: vi.fn()
-}));
-
-vi.mock('../../../src/lib/database/corporations.js', () => ({
-	updateCorporationsLastSeen: vi.fn()
-}));
-
-vi.mock('../../../src/lib/database/alliances.js', () => ({
-	updateAlliancesLastSeen: vi.fn()
-}));
-
-vi.mock('../../../src/lib/server/characters.js', () => ({
-	addCharactersFromESI: vi.fn(),
-	updateCharactersFromESI: vi.fn(),
-	updateAffiliationsFromESI: vi.fn()
-}));
-
-vi.mock('../../../src/lib/logger.js', () => ({
-	default: {
-		info: vi.fn()
-	}
-}));
-
+import { closeDb, db } from '../../../src/lib/database/client.js';
+import { fetchGET, fetchPOST } from '../../../src/lib/server/wrappers.js';
 import { createNewLocalScan } from '../../../src/lib/server/local.js';
-import { getCharactersByName } from '../../../src/lib/database/characters.js';
-import { addCharactersFromESI } from '../../../src/lib/server/characters.js';
+import { _clearUnresolvableNames } from '../../../src/lib/server/unresolved-names.js';
+import { fakeEsi, getIds } from '../../helpers/esi.js';
+import { resetData } from '../../helpers/pglite.js';
 
-describe('local', () => {
-	beforeEach(() => {
-		vi.resetAllMocks();
-	});
+/** Corporation and alliance ticker of every pilot in the scan, by name. */
+const affiliations = (scan) =>
+	Object.fromEntries(
+		scan.alliances.flatMap((alliance) =>
+			alliance.corporations.flatMap((corp) =>
+				corp.characters.map((pilot) => [pilot.name, [corp.ticker, alliance.ticker]])
+			)
+		)
+	);
 
-	it('should process new local scan', async () => {
-		const rawData = ['Char1', 'Char2'];
+beforeEach(async () => {
+	vi.resetAllMocks();
+	_clearUnresolvableNames();
+	await resetData(db);
+});
+afterEach(() => vi.useRealTimers());
+afterAll(() => closeDb());
 
-		// Mock DB response
-		getCharactersByName
-			.mockResolvedValueOnce([
-				{
-					id: 95339706,
-					name: 'Char1',
-					updated_at: new Date().toISOString(),
-					corporation_id: 98210135,
-					corporation_name: 'Corp1',
-					corporation_ticker: 'C1',
-					alliance_id: 1900696668,
-					alliance_name: 'Alliance1',
-					alliance_ticker: 'A1'
-				}
-			])
-			.mockResolvedValueOnce([
-				{
-					id: 95339706,
-					name: 'Char1',
-					updated_at: new Date().toISOString(),
-					corporation_id: 98210135,
-					corporation_name: 'Corp1',
-					corporation_ticker: 'C1',
-					alliance_id: 1900696668,
-					alliance_name: 'Alliance1',
-					alliance_ticker: 'A1'
+describe('createNewLocalScan', () => {
+	it('groups pilots by alliance and corporation, biggest first, pilots by name', async () => {
+		fakeEsi(
+			{ fetchGET, fetchPOST },
+			{
+				characters: {
+					1: { name: 'Zed', corporation_id: 98000001, alliance_id: 99000001 },
+					2: { name: 'Abe', corporation_id: 98000001, alliance_id: 99000001 },
+					3: { name: 'Solo', corporation_id: 20, alliance_id: 99000001 },
+					4: { name: 'Loner', corporation_id: 30 }
 				},
-				{
-					id: 2,
-					name: 'Char2',
-					updated_at: new Date().toISOString(),
-					corporation_id: 20,
-					corporation_name: 'Corp2',
-					corporation_ticker: 'C2',
-					alliance_id: null,
-					alliance_name: null,
-					alliance_ticker: null
-				}
-			]);
-
-		await createNewLocalScan(rawData);
-
-		expect(addCharactersFromESI).toHaveBeenCalledWith(['Char2']);
-		expect(getCharactersByName).toHaveBeenCalledTimes(2);
-	});
-
-	it('should structure the output correctly', async () => {
-		const rawData = ['Char1'];
-
-		getCharactersByName
-			.mockResolvedValueOnce([
-				{
-					id: 95339706,
-					name: 'Char1',
-					updated_at: new Date().toISOString(),
-					corporation_id: 98210135,
-					corporation_name: 'Corp1',
-					corporation_ticker: 'C1',
-					alliance_id: 1900696668,
-					alliance_name: 'Alliance1',
-					alliance_ticker: 'A1'
-				}
-			])
-			.mockResolvedValueOnce([]); // Second call for missing/outdated should return empty
-
-		const result = await createNewLocalScan(rawData);
-
-		expect(result.total_pilots).toBe(1);
-		expect(result.alliances).toHaveLength(1);
-		expect(result.alliances[0].name).toBe('Alliance1');
-		expect(result.alliances[0].corporations).toHaveLength(1);
-		expect(result.alliances[0].corporations[0].name).toBe('Corp1');
-		expect(result.alliances[0].corporations[0].characters).toHaveLength(1);
-		expect(result.alliances[0].corporations[0].characters[0].name).toBe('Char1');
-	});
-	it('should handle outdated characters correctly', async () => {
-		const rawData = ['Good', 'Expired', 'Cached', 'Missing'];
-		const now = Date.now();
-		const oneDay = 86400 * 1000;
-
-		const dbChars = [
-			{
-				name: 'Good',
-				updated_at: new Date(now).toISOString(), // Recent
-				esi_cache_expires: null
-			},
-			{
-				name: 'Expired',
-				updated_at: new Date(now - oneDay * 2).toISOString(), // Old
-				esi_cache_expires: new Date(now - 1000) // Expired
-			},
-			{
-				name: 'Cached',
-				updated_at: (now - oneDay * 2) / 1000, // Old (timestamp seconds)
-				esi_cache_expires: new Date(now + oneDay).toISOString() // Valid
+				corporations: { 20: { alliance_id: 99000001 } }
 			}
-		];
-
-		getCharactersByName.mockResolvedValueOnce(dbChars).mockResolvedValueOnce([]); // Second call
-
-		const { updateCharactersFromESI, updateAffiliationsFromESI } =
-			await import('../../../src/lib/server/characters.js');
-
-		await createNewLocalScan(rawData);
-
-		expect(addCharactersFromESI).toHaveBeenCalledWith(['Missing']);
-		expect(updateCharactersFromESI).toHaveBeenCalledWith(
-			expect.arrayContaining([expect.objectContaining({ name: 'Expired' })])
 		);
-		expect(updateAffiliationsFromESI).toHaveBeenCalledWith(
-			expect.arrayContaining([expect.objectContaining({ name: 'Cached' })])
+
+		const scan = await createNewLocalScan(['Zed', 'Abe', 'Solo', 'Loner', 'Nobody']);
+
+		expect(scan.alliances.map((a) => [a.ticker, a.corporation_count, a.character_count])).toEqual([
+			['ALLY', 2, 3],
+			[null, 1, 1]
+		]);
+		expect(scan.alliances[0].corporations.map((c) => [c.ticker, c.character_count])).toEqual([
+			['CORP', 2],
+			['C20', 1]
+		]);
+		expect(scan.alliances[0].corporations[0].characters).toEqual([
+			{ id: 2, name: 'Abe', sec_status: 1.5 },
+			{ id: 1, name: 'Zed', sec_status: 1.5 }
+		]);
+		expect(scan).toMatchObject({ total_corporations: 3, total_pilots: 4 });
+	});
+
+	it('does not count pilots without an alliance as an alliance', async () => {
+		fakeEsi(
+			{ fetchGET, fetchPOST },
+			{
+				characters: {
+					1: { name: 'Member', corporation_id: 98000001, alliance_id: 99000001 },
+					2: { name: 'Loner', corporation_id: 30 }
+				}
+			}
 		);
+
+		const scan = await createNewLocalScan(['Member', 'Loner']);
+
+		expect(scan.alliances).toHaveLength(2);
+		expect(scan.total_alliances).toBe(1);
 	});
 
-	it('should handle invalid timestamp types gracefully', async () => {
-		const rawData = ['Character A'];
-		// Mock getCharactersByName to return a character with invalid dates
-		getCharactersByName.mockResolvedValue([
+	it('treats differently cased names as one pilot and does not refetch fresh pilots', async () => {
+		await db.execute(sql`
+			INSERT INTO characters (id, name, corporation_id, alliance_id) VALUES (7, 'Bob', 98000001, 99000001)
+		`);
+
+		const scan = await createNewLocalScan(['bob', 'Bob']);
+
+		expect(affiliations(scan)).toEqual({ Bob: ['CORP', 'ALLY'] });
+		expect(fetchPOST).not.toHaveBeenCalled();
+		expect(fetchGET).not.toHaveBeenCalled();
+	});
+
+	it('marks pilots, corporations and alliances as seen', async () => {
+		await db.execute(sql`UPDATE corporations SET last_seen = now() - interval '9 days'`);
+		await db.execute(sql`UPDATE alliances SET last_seen = now() - interval '9 days'`);
+		await db.execute(sql`
+			INSERT INTO characters (id, name, corporation_id, alliance_id, last_seen)
+			VALUES (7, 'Bob', 98000001, 99000001, now() - interval '9 days')
+		`);
+
+		await createNewLocalScan(['Bob']);
+
+		const { rows } = await db.execute(sql`
+			SELECT 'pilot' AS kind FROM characters WHERE last_seen > now() - interval '1 minute'
+			UNION ALL SELECT 'corp' FROM corporations WHERE last_seen > now() - interval '1 minute'
+			UNION ALL SELECT 'alliance' FROM alliances WHERE last_seen > now() - interval '1 minute'
+		`);
+		expect(rows.map((r) => r.kind)).toEqual(['pilot', 'corp', 'alliance']);
+	});
+
+	it('keeps a stale pilot whose ESI cache expires in the current second', async () => {
+		const now = new Date('2026-06-01T12:00:00Z');
+		vi.useFakeTimers({ now, toFake: ['Date'] });
+		await db.execute(sql`
+			INSERT INTO characters (id, name, corporation_id, alliance_id, updated_at, esi_cache_expires)
+			VALUES (7, 'Edge', 98000001, 99000001, ${new Date('2026-05-30T12:00:00Z').toISOString()}, ${now.toISOString()})
+		`);
+		fakeEsi(
+			{ fetchGET, fetchPOST },
+			{ characters: { 7: { name: 'Edge', corporation_id: 98000001, alliance_id: 99000001 } } }
+		);
+
+		expect((await createNewLocalScan(['Edge'])).total_pilots).toBe(1);
+	});
+
+	it('moves every member when a refreshed corporation changed alliance', async () => {
+		await db.execute(sql`UPDATE corporations SET updated_at = now() - interval '2 days'`);
+		await db.execute(sql`
+			INSERT INTO characters (id, name, corporation_id, alliance_id, updated_at) VALUES
+				(1, 'Stale', 98000001, 99000001, now() - interval '2 days'),
+				(2, 'Fresh', 98000001, 99000001, now()),
+				(3, 'Elsewhere', 98000001, 99000001, now())
+		`);
+		fakeEsi(
+			{ fetchGET, fetchPOST },
 			{
-				id: 1,
-				name: 'Character A',
-				updated_at: null, // Invalid
-				esi_cache_expires: {}, // Invalid
-				corporation_id: 10,
-				corporation_name: 'Corp A',
-				alliance_id: 100,
-				alliance_name: 'Alliance A'
+				characters: { 1: { name: 'Stale', corporation_id: 98000001, alliance_id: 99000002 } },
+				corporations: { 98000001: { alliance_id: 99000002 } }
 			}
-		]);
+		);
 
-		// We need to import the mocked function to check if it was called
-		const { updateCharactersFromESI } = await import('../../../src/lib/server/characters.js');
+		const scan = await createNewLocalScan(['Stale', 'Fresh']);
 
-		await createNewLocalScan(rawData);
-
-		// If updated_at is invalid (0), it is < now - 1 day.
-		// If esi_cache_expires is invalid (0), it is < now.
-		// So it should be considered "outdatedExpired".
-		// So it should trigger updateCharactersFromESI.
-		expect(updateCharactersFromESI).toHaveBeenCalled();
+		expect(affiliations(scan)).toEqual({
+			Stale: ['C98000001', 'A99000002'],
+			Fresh: ['C98000001', 'A99000002']
+		});
+		const { rows } = await db.execute(sql`SELECT alliance_id FROM characters WHERE id = 3`);
+		expect(rows).toEqual([{ alliance_id: 99000002 }]);
 	});
 
-	it('should sort corporations by character count', async () => {
-		const rawData = ['Char1', 'Char2', 'Char3'];
-
-		const characters = [
+	it('requests a corporation once when new, stale and cached pilots share it', async () => {
+		await db.execute(sql`UPDATE corporations SET updated_at = now() - interval '2 days'`);
+		await db.execute(sql`
+			INSERT INTO characters (id, name, corporation_id, alliance_id, updated_at, esi_cache_expires) VALUES
+				(1, 'Expired', 98000001, 99000001, now() - interval '2 days', NULL),
+				(2, 'Cached', 98000001, 99000001, now() - interval '2 days', now() + interval '1 day')
+		`);
+		const pilot = (name) => ({ name, corporation_id: 98000001, alliance_id: 99000001 });
+		fakeEsi(
+			{ fetchGET, fetchPOST },
 			{
-				id: 1,
-				name: 'Char1',
-				updated_at: new Date().toISOString(),
-				corporation_id: 101,
-				corporation_name: 'Corp A',
-				corporation_ticker: 'A',
-				alliance_id: 9001,
-				alliance_name: 'Alliance X',
-				alliance_ticker: 'AX'
-			},
-			{
-				id: 2,
-				name: 'Char2',
-				updated_at: new Date().toISOString(),
-				corporation_id: 101,
-				corporation_name: 'Corp A',
-				corporation_ticker: 'A',
-				alliance_id: 9001,
-				alliance_name: 'Alliance X',
-				alliance_ticker: 'AX'
-			},
-			{
-				id: 3,
-				name: 'Char3',
-				updated_at: new Date().toISOString(),
-				corporation_id: 202,
-				corporation_name: 'Corp B',
-				corporation_ticker: 'B',
-				alliance_id: 9001,
-				alliance_name: 'Alliance X',
-				alliance_ticker: 'AX'
+				characters: { 1: pilot('Expired'), 2: pilot('Cached'), 3: pilot('New') },
+				corporations: { 98000001: { alliance_id: 99000001 } }
 			}
-		];
+		);
 
-		getCharactersByName.mockResolvedValueOnce(characters).mockResolvedValueOnce(characters);
+		const scan = await createNewLocalScan(['Expired', 'Cached', 'New']);
 
-		const result = await createNewLocalScan(rawData);
-
-		const corpNames = result.alliances[0].corporations.map((corp) => corp.name);
-		expect(corpNames).toEqual(['Corp A', 'Corp B']);
-	});
-
-	it('treats differently cased names as one pilot and accepts the canonical DB spelling', async () => {
-		const bob = {
-			id: 7,
-			name: 'Bob',
-			updated_at: new Date().toISOString(),
-			corporation_id: 10,
-			corporation_name: 'Corp',
-			corporation_ticker: 'C',
-			alliance_id: null,
-			alliance_name: null,
-			alliance_ticker: null
-		};
-		getCharactersByName.mockResolvedValueOnce([bob]).mockResolvedValueOnce([]);
-
-		const result = await createNewLocalScan(['bob', 'Bob']);
-
-		expect(getCharactersByName.mock.calls[0][0]).toEqual(['bob']);
-		expect(addCharactersFromESI).not.toHaveBeenCalled();
-		expect(result.total_pilots).toBe(1);
-		expect(result.alliances[0].corporations[0].characters).toEqual([
-			{ id: 7, name: 'Bob', sec_status: undefined }
-		]);
+		expect(scan.total_pilots).toBe(3);
+		expect(getIds(fetchGET, 'corporations')).toEqual([98000001]);
 	});
 });

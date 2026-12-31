@@ -33,8 +33,9 @@
 			<ul class="max-h-96 overflow-y-auto rounded bg-gray-50 p-2 text-sm dark:bg-gray-700">
 				{#each pilots as pilot (pilot.id)}
 					<li class="flex min-w-0 items-center justify-between gap-2 py-0.5">
-						<TruncatedText class="min-w-0 text-gray-900 dark:text-white">{pilot.name}</TruncatedText
-						>
+						<TruncatedText class="min-w-0 text-gray-900 dark:text-white">
+							{pilot.name}
+						</TruncatedText>
 						<span class="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">
 							{tickers(pilot.corpTicker, pilot.allianceTicker)}
 						</span>
@@ -107,8 +108,10 @@
 				class="{rowGrid} border-b border-gray-300 px-2 pb-1 text-xs text-gray-500 uppercase dark:border-gray-600 dark:text-gray-400"
 			>
 				<span>Alliance / corporation</span><span>Before</span><span>After</span><span
-					class="text-right">Δ</span
+					class="text-right"
 				>
+					Δ
+				</span>
 			</div>
 			{#each visibleAlliances as alliance (alliance.id ?? 'none')}
 				<details class="group border-b border-gray-200 dark:border-gray-700" open={expandAll}>
@@ -118,12 +121,14 @@
 						<span class="flex min-w-0 items-center gap-2 font-medium text-gray-900 dark:text-white">
 							<span
 								class="inline-block w-3 text-gray-400 transition-transform group-open:rotate-90"
-								aria-hidden="true">›</span
+								aria-hidden="true"
 							>
+								›
+							</span>
 							{#if alliance.ticker}
-								<span class="font-mono text-xs text-gray-500 dark:text-gray-400"
-									>&lt;{alliance.ticker}&gt;</span
-								>
+								<span class="font-mono text-xs text-gray-500 dark:text-gray-400">
+									&lt;{alliance.ticker}&gt;
+								</span>
 							{/if}
 							<TruncatedText>{alliance.name}</TruncatedText>
 						</span>
@@ -135,9 +140,9 @@
 						{#each visibleCorps(alliance) as corp (corp.id)}
 							<li class="{rowGrid} py-0.5 ps-7 pe-2 text-sm text-gray-800 dark:text-gray-200">
 								<span class="flex min-w-0 items-center gap-2">
-									<span class="font-mono text-xs text-gray-500 dark:text-gray-400"
-										>[{corp.ticker}]</span
-									>
+									<span class="font-mono text-xs text-gray-500 dark:text-gray-400">
+										[{corp.ticker}]
+									</span>
 									<TruncatedText>{corp.name}</TruncatedText>
 								</span>
 								<span class="tabular-nums">{corp.before}</span>

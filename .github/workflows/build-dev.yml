@@ -123,9 +123,9 @@ jobs:
       # https://github.com/sigstore/cosign-installer
       - name: Install cosign
         if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v4.1.2
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: 'v2.6.5'
+          cosign-release: 'v2.6.6'
 
       # Workaround: https://github.com/docker/build-push-action/issues/461
       - name: Setup Docker buildx
@@ -206,9 +206,9 @@ jobs:
 
       # Install the cosign tool
       - name: Install cosign
-        uses: sigstore/cosign-installer@v4.1.2
+        uses: sigstore/cosign-installer@v4.1.4
         with:
-          cosign-release: 'v2.6.5'
+          cosign-release: 'v2.6.6'
 
       # Setup Docker buildx
       - name: Setup Docker buildx

@@ -92,7 +92,7 @@
 					Overview
 				</div>
 			{/snippet}
-			<TabOverview {data} {corps} {pilots} />
+			<TabOverview {data} />
 		</TabItem>
 
 		<!-- Tab 2: Local Scan -->

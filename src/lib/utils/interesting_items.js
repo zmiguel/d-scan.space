@@ -1,5 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
-import { getNodeCount, listGroups } from './directional.js';
+import { buildTypeStats } from './directional.js';
 
 /**
  * Rules matched against the SDE group id of a type (`inv_groups.id`). Group ids and type
@@ -161,64 +160,6 @@ function rulePasses(totalCount, grandTotal, rule) {
 	return false;
 }
 
-function collectTotals(section, location, state) {
-	const visit = (node, groupInfo) => {
-		if (!node || typeof node !== 'object') return;
-
-		if (Array.isArray(node.objects) && node.objects.length > 0) {
-			const childHasObjects = node.objects.some((child) => Array.isArray(child?.objects));
-			const nextGroupInfo = childHasObjects
-				? groupInfo
-				: {
-						id: node.id,
-						name: node.name
-					};
-			node.objects.forEach((child) => visit(child, nextGroupInfo));
-			return;
-		}
-
-		const count = getNodeCount(node);
-		if (count <= 0) return;
-
-		state.total += count;
-
-		const groupId = groupInfo?.id ?? null;
-		const groupName = groupInfo?.name ?? null;
-
-		const typeEntry = state.types.get(node.id) ?? {
-			id: node.id,
-			name: node.name,
-			groupId,
-			group: groupName,
-			on: 0,
-			off: 0,
-			total: 0
-		};
-
-		if (location === 'on') typeEntry.on += count;
-		if (location === 'off') typeEntry.off += count;
-		typeEntry.total = typeEntry.on + typeEntry.off;
-		state.types.set(node.id, typeEntry);
-
-		if (groupId !== null) {
-			const groupEntry = state.groups.get(groupId) ?? {
-				id: groupId,
-				name: groupName,
-				on: 0,
-				off: 0,
-				total: 0
-			};
-
-			if (location === 'on') groupEntry.on += count;
-			if (location === 'off') groupEntry.off += count;
-			groupEntry.total = groupEntry.on + groupEntry.off;
-			state.groups.set(groupId, groupEntry);
-		}
-	};
-
-	listGroups(section).forEach((node) => visit(node, null));
-}
-
 /**
  * Builds the list of interesting leaf items for a directional scan.
  *
@@ -243,27 +184,25 @@ export function buildInterestingItems(onGrid, offGrid, rules = INTERESTING_RULES
 	const groupRuleById = new Map(normalizeRules(groupRules).map((rule) => [rule.id, rule]));
 	if (typeRuleById.size === 0 && groupRuleById.size === 0) return [];
 
-	const state = {
-		total: 0,
-		types: new SvelteMap(),
-		groups: new SvelteMap()
-	};
-
-	collectTotals(onGrid, 'on', state);
-	collectTotals(offGrid, 'off', state);
+	const types = buildTypeStats(onGrid, offGrid);
+	const scanTotal = types.reduce((sum, type) => sum + type.total, 0);
+	const groupTotals = new Map();
+	for (const { groupId, total } of types) {
+		groupTotals.set(groupId, (groupTotals.get(groupId) ?? 0) + total);
+	}
 
 	const interesting = [];
-	for (const typeEntry of state.types.values()) {
+	for (const typeEntry of types) {
 		const typeRule = typeRuleById.get(typeEntry.id) ?? null;
 		const groupRule =
 			typeEntry.groupId !== null ? (groupRuleById.get(typeEntry.groupId) ?? null) : null;
 
 		let isInteresting = false;
 		if (typeRule) {
-			isInteresting = rulePasses(typeEntry.total, state.total, typeRule);
+			isInteresting = rulePasses(typeEntry.total, scanTotal, typeRule);
 		} else if (groupRule) {
-			const groupTotal = state.groups.get(typeEntry.groupId).total;
-			isInteresting = rulePasses(groupTotal, state.total, groupRule);
+			const groupTotal = groupTotals.get(typeEntry.groupId);
+			isInteresting = rulePasses(groupTotal, scanTotal, groupRule);
 		}
 
 		if (!isInteresting) continue;
@@ -271,7 +210,7 @@ export function buildInterestingItems(onGrid, offGrid, rules = INTERESTING_RULES
 		interesting.push({
 			id: typeEntry.id,
 			name: typeEntry.name,
-			group: typeEntry.group ?? null,
+			group: typeEntry.group,
 			on: typeEntry.on,
 			off: typeEntry.off,
 			total: typeEntry.total
